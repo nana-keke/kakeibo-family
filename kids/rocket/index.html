@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>ロケット</title>
+<style>
+* { box-sizing:border-box }
+body { -webkit-touch-callout:none; margin:0; color:#414946; background:#f8f7f2; font: bold 22px system-ui,sans-serif;
+  text-align:center; user-select:none; -webkit-user-select:none }
+button { font:inherit; color:inherit; background:#fffffff2; border:0; border-radius:24px;
+  box-shadow:0 3px 0 #35463d20; cursor:pointer; touch-action:none; padding:0 }
+button:active { background:#f1f1ec }
+svg { display:block; width:100%; height:100%; pointer-events:none }
+#mute { position:absolute; top:12px; right:12px; z-index:5;
+  width:52px; height:52px; border-radius:50%; padding:10px }
+#mute[aria-pressed=true] .waves, #mute[aria-pressed=false] .cross { display:none }
+
+.missing { display:block; width:100%; height:100%; border-radius:50%; background:#ff9662 }
+.tomo, #rocket, .ko { transform-origin:bottom center }
+.tomo .missing, .ko .missing { background:#ffaec0 }
+.sky { background:#414e9f }
+.land .missing { background:#ffdf78; border-radius:50% 50% 0 0 }
+#rocket .missing { background:white; border:4px solid #293953 }
+.float { animation:hoverShip 2.6s ease-in-out infinite }
+@keyframes hoverShip { 50% { translate:0 -10px } }
+body[data-state=play] #scene { cursor:pointer }
+html, body { overflow:hidden; touch-action:none; overscroll-behavior:none }
+body { padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }
+main { position:relative; max-width:430px; margin:auto; overflow:hidden; background:#88dbff;
+  height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) }
+#screen { position:absolute; inset:0 }
+#scene { position:absolute; left:50%; bottom:0; width:375px; height:667px; transform-origin:bottom center }
+#scene div { position:absolute; pointer-events:none }
+#scene svg { overflow:visible }
+#home { position:absolute; top:12px; left:12px; width:52px; height:52px; padding:11px; border-radius:50%; z-index:5 }
+
+#start, #again { position:absolute; left:50%; translate:-50% 0; height:84px }
+#start { background:#ffcc45; width:84px; border-radius:50%; padding:20px 16px 20px 22px }
+#again { background:white; padding:14px }
+.good { left:126.5px; top:434px; width:122px; height:122px; z-index:4000;
+  display:grid; grid-template:100% / 100%; place-items:center; animation:cheer .65s }
+@keyframes cheer { 0% { transform:scale(.6) } 55% { transform:scale(1.2) } }
+.confetti { position:absolute; inset:0; margin:auto; width:8px; height:14px; border-radius:2px;
+  background:#ef8079; rotate:var(--angle); transform:translateY(-42px);
+  animation:scatter 1.2s forwards }
+.confetti:nth-of-type(3n) { background:#55bfa5 }
+.confetti:nth-of-type(3n+1) { background:#efb539 }
+@keyframes scatter {
+  70% { opacity:1 }
+  to { transform:translateY(-135px) rotate(240deg); opacity:0 }
+}
+@media (prefers-reduced-motion:reduce) {
+  * { animation:none !important }
+  .confetti { display:none }
+}
+</style>
+<meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+#menu { display:none; position:absolute; top:12px; left:12px; z-index:5; width:52px; height:52px; padding:13px; border-radius:50%; background:#fffffff2; box-shadow:0 3px 0 #35463d20 }
+body[data-state=home] #menu { display:block }
+</style>
+<body data-state="home">
+<main>
+<a id="menu" href="../" aria-label="いちらんにもどる" draggable="false"><svg viewBox="0 0 24 24" fill="#414946">
+  <rect x="2" y="2" width="9" height="9" rx="2.5"/><rect x="13" y="2" width="9" height="9" rx="2.5"/><rect x="2" y="13" width="9" height="9" rx="2.5"/><rect x="13" y="13" width="9" height="9" rx="2.5"/></svg></a>
+<button id="mute" aria-label="しょうおん" aria-pressed="false">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M3 9H7L12 5V19L7 15H3Z"/>
+    <path class="waves" d="M16 9Q19 12 16 15M19 6Q25 12 19 18"/>
+    <path class="cross" d="M16 9L22 15M22 9L16 15"/>
+  </svg>
+</button>
+<div id="screen"></div>
+</main>
+<script src="common.js"></script>
+<script src="art.js"></script>
+<script src="layout.js"></script>
+<script>
+const TOMO = ['tako','mimi','tsuno','mofu','robo']
+const stars = ['tsuki','dosei','kira']
+const L = LAYOUT, R = L.rocket
+let frame
+const main = document.querySelector('main')
+const board = document.querySelector('#screen')
+const state = document.body.dataset
+let drag, width, scene, k
+const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+const mute = document.querySelector('#mute')
+const tones = {tap:[420,540,.08], right:[540,830,.28], launch:[150,1250,.47,.055], spring:[510,155,.2,.05]}
+const voices = new Map()
+let audio, muted = false
+function enableAudio() {
+  try {
+    audio ||= new AudioContext()
+    if (audio.state !== 'running') audio.resume().catch(()=>{})
+  } catch {}
+}
+document.addEventListener('pointerdown', enableAudio, true)
+document.addEventListener('pointerup', enableAudio, true)
+document.addEventListener('keydown', enableAudio, true)
+function silence() {
+  for (const voice of voices.values()) {
+    voice.disconnect?.()
+    voice.stop()
+  }
+  voices.clear()
+}
+// できたときのファンファーレ: [音の高さ, 始まり, 長さ, 音量]
+const FANFARE = [[[67,55],0,.12,.1], [[67,55],.15,.12,.1], [[67,55],.3,.12,.1],
+  [[72,60],.45,.2,.1], [[76,64],.68,.2,.1], [[60,67,72,76,79],.92,1,.075]]
+function fanfare(now) {
+  const out = audio.createGain()
+  out.connect(audio.destination)
+  voices.set('done',{disconnect:() => out.disconnect(), stop() {}})
+  for (const [midis,delay,length,volume] of FANFARE)
+    for (const midi of midis) for (const detune of [-6,6]) {
+      const at = now+delay, end = at+length
+      const voice = audio.createOscillator(), filter = audio.createBiquadFilter(), gain = audio.createGain()
+      voice.type = 'sawtooth'
+      voice.frequency.value = 440*2**((midi-69)/12)
+      voice.detune.value = detune
+      filter.type = 'lowpass'
+      filter.frequency.setValueAtTime(1280,at)
+      filter.frequency.linearRampToValueAtTime(3200,at+.06)
+      filter.frequency.linearRampToValueAtTime(1600,end)
+      gain.gain.setValueAtTime(.0001,at)
+      gain.gain.linearRampToValueAtTime(volume,at+.025)
+      gain.gain.setValueAtTime(volume*.8,at+length*.55)
+      gain.gain.exponentialRampToValueAtTime(.0001,end)
+      voice.connect(filter).connect(gain).connect(out)
+      voice.start(at)
+      voice.stop(end)
+    }
+}
+function sound(kind,index=0) {
+  if (!audio || muted || document.hidden) return
+  try {
+    const now = audio.currentTime
+    if (kind === 'done') return fanfare(now)
+    const [from,to,length,volume=.095] = kind === 'pull'
+      ? [190+index*32,265+index*40,.065,.015+index*.004] : tones[kind]
+    const gain = audio.createGain()
+    const voice = audio.createOscillator()
+    voice.frequency.setValueAtTime(from,now)
+    voice.frequency.exponentialRampToValueAtTime(to,now+length)
+    voice.connect(gain)
+    gain.gain.setValueAtTime(0,now)
+    gain.gain.linearRampToValueAtTime(volume,now+.012)
+    gain.gain.linearRampToValueAtTime(0,now+length)
+    gain.connect(audio.destination)
+    voices.get(kind)?.stop()
+    voices.set(kind,voice)
+    voice.onended = () => { if (voices.get(kind) === voice) voices.delete(kind) }
+    voice.start(now)
+    voice.stop(now+length)
+  } catch {}
+}
+function stopGuide() {
+  try { window.speechSynthesis?.cancel() } catch {}
+}
+function findVoice() {
+  try {
+    // iPhoneの一覧にはロボット風の声（Eloquence）も混ざるので後回しにし、高品質版があれば優先する
+    const rank = ({voiceURI,name}) => /eloquence|\b(Eddy|Flo|Grandma|Grandpa|Reed|Rocko|Sandy|Shelley)\b/i.test(voiceURI+' '+name) ? 0
+      : /enhanced|premium|拡張|プレミアム/i.test(voiceURI+' '+name) ? 2 : 1
+    return window.speechSynthesis?.getVoices().filter(v => /^ja(-|$)/i.test(v.lang) && v.localService === true)
+      .sort((a,b) => rank(b)-rank(a))[0]
+  } catch {}
+}
+findVoice() // 初回の操作前に音声一覧の読み込みを始める
+function sayGuide(text) {
+  if (muted || document.hidden) return
+  stopGuide()
+  const voice = findVoice()
+  if (!voice) return
+  try {
+    const utterance = new SpeechSynthesisUtterance(text)
+    utterance.lang = voice.lang
+    utterance.voice = voice
+    window.speechSynthesis.speak(utterance)
+  } catch {}
+}
+mute.onclick = () => {
+  muted = !muted
+  mute.setAttribute('aria-pressed',muted)
+  if (muted) {
+    silence()
+    stopGuide()
+  } else sound('tap')
+}
+
+function common(id) {
+  return window.ART?.['common/'+id] || '<span class="missing"></span>'
+}
+const timers = new Set()
+function later(ms,fn) {
+  const id = setTimeout(() => { timers.delete(id); fn() },ms)
+  timers.add(id)
+  return id
+}
+function animate(el,frames,ms,fill='none') {
+  if (!reduced.matches) el.animate(frames,{duration:ms,easing:'ease-out',fill})
+}
+function bounce(el) {
+  animate(el,[{transform:'none'},{transform:'translateY(-7px)'},{transform:'none'}],300)
+}
+let primary
+document.addEventListener('pointerdown',e => {
+  if (e.isPrimary && e.button === 0) primary = e.pointerId
+},true)
+document.addEventListener('click',e => {
+  if (e.pointerType && e.pointerId !== primary) e.stopPropagation()
+},true)
+document.oncontextmenu = e => e.preventDefault()
+function reset(screen) {
+  cancelAnimationFrame(frame)
+  timers.forEach(id => clearTimeout(id))
+  timers.clear()
+  drag?.cancel()
+  drag = null
+  silence()
+  stopGuide()
+  state.state = screen
+  main.style.height = ''
+  width = innerWidth
+  if (screen === 'play') main.style.height = main.clientHeight+'px'
+  k = Math.max(main.clientWidth/375,main.clientHeight/667)
+  board.innerHTML = screen === 'home' ? '' : `<button id="home" aria-label="はじめにもどる">
+    <svg viewBox="0 0 24 24"><path d="M3 10L12 2L21 10V21H15V14H9V21H3Z" fill="none"
+      stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>`
+  if (screen !== 'home') board.firstChild.onclick = home
+  board.insertAdjacentHTML('beforeend','<div id="scene"></div>')
+  scene = board.lastChild
+  scene.style.transform = 'translateX(-50%) scale('+k+')'
+}
+
+function art(id) {
+  return window.ART?.['rocket/'+id] || (id === 'bg' ? '' : '<span class="missing"></span>')
+}
+function put(id,{x,y,w},ratio,z) {
+  const el = document.createElement('div')
+  el.style.cssText = `left:${x-w/2}px;top:${y-w*ratio}px;width:${w}px;height:${w*ratio}px;z-index:${z}`
+  el.innerHTML = art(id)
+  scene.append(el)
+  return el
+}
+function choose() {
+  const pool = [], ids = []
+  for (const star of stars) {
+    if (!pool.length) pool.push(...TOMO)
+    ids.push(pool.splice(Math.floor(Math.random()*pool.length),1)[0])
+  }
+  return ids
+}
+function ground(i) {
+  const el = put('ji_'+(i ? stars[i-1] : 'chikyu'),{x:187.5,y:667,w:375},(667-L.ji.y)/375,100)
+  el.className = 'land'
+  return el
+}
+function target(i,id) {
+  const {x,y,w} = L.hoshi
+  const planet = put('hoshi_'+stars[i],{x,y:y+w/2,w},1,200)
+  const friend = put(id,L.tomo,1.25,201)
+  friend.className = 'tomo'
+  friend.dataset.id = id
+  return {planet,friend}
+}
+function stand() {
+  const dai = put('dai',L.dai,L.dai.ratio,300)
+  const band = document.createElement('div')
+  band.style.cssText = 'inset:0;z-index:350'
+  band.innerHTML = `<svg viewBox="0 0 375 667" fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <path stroke="#293953" stroke-width="11"/><path stroke="#ff7d72" stroke-width="5"/></svg>`
+  scene.append(band)
+  const paths = band.querySelectorAll('path')
+  const [a,b] = L.gomu
+  function stretch(x,y) {
+    const d = `M${a.x} ${a.y}L${x-22} ${y}H${x+22}L${b.x} ${b.y}`
+    paths.forEach(path => path.setAttribute('d',d))
+  }
+  stretch(R.x,R.y+2)
+  return {dai,band,stretch}
+}
+function arrange(ids) {
+  const sky = [667,0].map(y => {
+    const el = put('bg',{x:187.5,y,w:375},667/375,0)
+    el.className = 'sky'
+    el.style.height = '668px'
+    return el
+  })
+  const land = ground(0), aim = target(0,ids[0]), rig = stand()
+  const flame = put('hi',{x:R.x,y:R.y-3+40*80/60,w:40},80/60,395)
+  flame.hidden = true
+  const ship = put('rocket',R,R.ratio,400)
+  ship.id = 'rocket'
+  return {sky,land,aim,rig,flame,ship}
+}
+function home() {
+  reset('home')
+  const ids = choose()
+  arrange(ids)
+  board.insertAdjacentHTML('beforeend',`<button id="start" aria-label="はじめる">
+    <svg viewBox="0 0 56 56"><path d="M12 7L48 28L12 49Z" fill="#293953" stroke="#293953" stroke-width="7" stroke-linejoin="round"/></svg></button>`)
+  const button = board.querySelector('#start')
+  button.style.top = main.clientHeight-(667-495)*k-42+'px'
+  button.onclick = () => start(ids)
+}
+
+function done(ids,ship,flame) {
+  drag.cancel()
+  drag = null
+  scene.onpointerdown = scene.onpointermove = scene.onpointerup = null
+  scene.onpointercancel = scene.onlostpointercapture = null
+  state.state = 'done'
+  ship.className = flame.className = 'float'
+  ids.forEach((id,i) => {
+    const ko = put(id+'_a',L.goal.ko[i],1.25,400+i)
+    ko.className = 'ko'
+    ko.dataset.id = id
+    later(i*200,() => bounce(ko))
+  })
+  scene.insertAdjacentHTML('beforeend',`<div class="good" role="img" aria-label="できたね">
+      ${common('good')}${Array.from({length:12},(_,i) =>
+        `<span class="confetti" style="--angle:${i*30}deg"></span>`).join('')}</div>`)
+  board.insertAdjacentHTML('beforeend',`<button id="again" aria-label="もういっかい">
+      <svg viewBox="0 0 56 56" fill="none" stroke="#293953" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M44 17A20 20 0 1 0 47 35M44 5V18H31"/></svg></button>`)
+  const again = board.querySelector('#again')
+  again.style.width = 270*k+'px'
+  again.style.top = (main.clientHeight-(667-564)*k)+'px'
+  again.onclick = () => start()
+  sound('done')
+  later(1800,() => sayGuide('できたね！')) // ファンファーレの後に言う
+}
+
+
+const unit = n => Math.max(0,Math.min(1,n))
+function smooth(n) {
+  const t = unit(n)
+  return t*t*(3-2*t)
+}
+function start(ids=choose()) {
+  reset('play')
+  let {sky,land,aim,rig,flame,ship} = arrange(ids)
+  let stage = 0, mode, elapsed, previous = performance.now()
+  let press = null, dx = 0, dy = 0, fromX, fromY, creak = 0
+  let nextLand, nextRig, quiet
+  sound('tap')
+  sayGuide('ロケットを引っぱってね！')
+
+  function enter(name) {
+    mode = name
+    elapsed = 0
+    fromX = dx
+    fromY = dy
+    scene.dataset.stage = stage
+    scene.dataset.phase = name === 'flight' ? 'tobu' : 'hiku'
+  }
+  function position(x,y,angle) {
+    ship.style.transform = flame.style.transform =
+      `translate(${x}px,${y}px) rotate(${angle}deg)`
+    flame.style.transformOrigin = '50% 3px'
+  }
+  const tilt = x => Math.max(-14,Math.min(14,-x*.55))
+  function pull(x,y) {
+    dx = x
+    dy = y
+    position(x,y,tilt(x))
+    rig.stretch(R.x+x,R.y+y+2)
+    const level = Math.floor(Math.hypot(x,y)/14)
+    if (level > creak && (mode === 'ready' || mode === 'auto')) sound('pull',level)
+    creak = level
+  }
+  function ready() {
+    enter('ready')
+    pull(0,0)
+    if (press) Object.assign(press,{x:0,y:0,moved:false})
+  }
+  function launch() {
+    enter('flight')
+    quiet = reduced.matches
+    nextLand = ground(stage+1)
+    nextLand.style.opacity = 0
+    if (stage < 2) {
+      nextRig = stand()
+      nextRig.dai.style.opacity = nextRig.band.style.opacity = 0
+    } else nextRig = null
+    aim.friend.style.transform = ''
+    flame.hidden = quiet
+    sound('launch')
+  }
+  function flight() {
+    const finish = quiet ? 400 : 1900
+    const fade = smooth((elapsed-finish+400)/400)
+    nextLand.style.opacity = fade
+    if (nextRig) nextRig.dai.style.opacity = nextRig.band.style.opacity = fade
+    aim.planet.style.opacity = aim.friend.style.opacity = 1-fade
+    if (quiet) {
+      land.style.opacity = rig.dai.style.opacity = rig.band.style.opacity = 1-fade
+    } else {
+      const rise = smooth(elapsed/1100), fall = smooth((elapsed-1150)/750)
+      const scroll = 667*smooth(elapsed/finish)
+      for (const tile of sky) tile.style.translate = '0 '+scroll+'px'
+      land.style.translate = rig.dai.style.translate = rig.band.style.translate =
+        '0 '+390*smooth((elapsed-230)/720)+'px'
+      const snap = unit(elapsed/170), anchor = L.gomu[0].y
+      rig.stretch(R.x+fromX*(1-snap),anchor+(R.y+2+fromY-anchor)*(1-snap)
+        -13*Math.sin(Math.PI*snap)+7*Math.sin(5*Math.PI*snap)*(1-snap))
+      const approach = smooth((elapsed-400)/1450)
+      const zoom = 1+1.45*approach
+      aim.planet.style.transform = `translateY(${270*approach}px) scale(${zoom})`
+      const hop = 24*Math.abs(Math.sin(approach*Math.PI*3))
+      aim.friend.style.transform = `translateY(${270*approach-(L.hoshi.y-L.tomo.y)*(zoom-1)-hop}px) scale(${zoom})`
+      // 星の正面を少し避け、近づいた友だちの顔を見せる。
+      const arc = Math.sin(Math.PI*smooth((elapsed-250)/1550))
+      const direction = fromX < 0 ? 1 : -1
+      const x = fromX*(1-rise)+direction*arc*88
+      const end = nextRig ? R : L.goal.rocket
+      const y = fromY*(1-rise)-177*rise+(end.y-R.y+177)*fall
+      position(x,y,tilt(fromX)*(1-rise)+direction*7*arc)
+      if (nextRig) {
+        nextRig.stretch(R.x,anchor+(R.y+2-anchor)*unit((y+64)/64))
+        flame.style.opacity = 1-smooth((elapsed-1540)/260)
+      }
+    }
+    if (elapsed < finish) return
+    for (const el of [land,rig.band,rig.dai,aim.planet,aim.friend]) el.remove()
+    for (const tile of sky) tile.style.translate = ''
+    land = nextLand
+    sound('right')
+    if (!nextRig) {
+      position(L.goal.rocket.x-R.x,L.goal.rocket.y-R.y,0)
+      flame.hidden = false
+      return done(ids,ship,flame)
+    }
+    stage++
+    rig = nextRig
+    flame.hidden = true
+    flame.style.opacity = 1
+    aim = target(stage,ids[stage])
+    for (const el of [aim.planet,aim.friend]) animate(el,[{opacity:0},{opacity:1}],400)
+    ready()
+  }
+
+  function tick(now) {
+    // 指の有無にかかわらず、自動引き・戻り・飛行の時計を進める。
+    elapsed += Math.min(50,Math.max(0,now-previous))
+    previous = now
+    if (mode === 'flight') flight()
+    else if (mode === 'auto') {
+      const t = smooth(elapsed/250)
+      if (!reduced.matches) pull(fromX*(1-t),fromY*(1-t)+78*t)
+      if (t === 1) launch()
+    } else if (mode === 'spring') {
+      const t = unit(elapsed/300)
+      const s = (1-t)**2*Math.cos(3*Math.PI*t)
+      pull(fromX*s,fromY*s)
+      if (t === 1) ready()
+    } else {
+      aim.friend.style.transform = reduced.matches ? '' : 'rotate('+5*Math.sin(elapsed/240)+'deg)'
+    }
+    if (state.state === 'play') frame = requestAnimationFrame(tick)
+  }
+
+  function follow(e) {
+    const x = (e.clientX-press.left)/k, y = (e.clientY-press.top)/k
+    press.left = e.clientX
+    press.top = e.clientY
+    if (mode !== 'ready') return
+    const step = Math.min(1,40/(Math.hypot(x,y) || 1))
+    press.x += x*step
+    press.y += y*step
+    if (Math.hypot(press.x,press.y) > 5) press.moved = true
+    const a = press.x*.9, b = Math.max(-10,press.y*.9)
+    const scale = 95/Math.max(95,Math.hypot(a,b))
+    pull(a*scale,b*scale)
+  }
+  function release() {
+    const id = press.id
+    press = null
+    if (scene.hasPointerCapture(id)) scene.releasePointerCapture(id)
+  }
+  function cancel() {
+    if (!press) return
+    release()
+    if (mode === 'ready') ready()
+  }
+  drag = {cancel}
+  scene.onpointerdown = e => {
+    if (press || !e.isPrimary || e.button !== 0) return
+    if (mode === 'spring') ready()
+    press = {id:e.pointerId,left:e.clientX,top:e.clientY,x:0,y:0,moved:false}
+    scene.setPointerCapture(e.pointerId)
+  }
+  scene.onpointermove = e => {
+    if (press?.id !== e.pointerId) return
+    if (e.pointerType === 'mouse' && !(e.buttons & 1)) return cancel()
+    follow(e)
+  }
+  scene.onpointerup = e => {
+    if (press?.id !== e.pointerId) return
+    follow(e)
+    const tap = !press.moved
+    release()
+    if (mode !== 'ready') return
+    if (Math.hypot(dx,dy) >= 24) launch()
+    else if (tap) enter('auto')
+    else {
+      sound('spring')
+      if (reduced.matches) ready()
+      else enter('spring')
+    }
+  }
+  scene.onpointercancel = scene.onlostpointercapture = e => {
+    if (press?.id === e.pointerId) cancel()
+  }
+  ready()
+  frame = requestAnimationFrame(tick)
+}
+window.onblur = () => drag?.cancel()
+window.onpagehide = home
+document.onvisibilitychange = () => { if (document.hidden) home() }
+window.onresize = () => {
+  if (width !== innerWidth) {
+    if (state.state !== 'home') start()
+    else home()
+  }
+}
+home()
+</script>
+</body>
+</html>

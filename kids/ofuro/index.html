@@ -540,8 +540,13 @@ home()
 new MutationObserver(() => {
   const again = document.querySelector('#again')
   if (!again || document.querySelector('#other')) return
-  const r = again.getBoundingClientRect(), m = document.querySelector('main').getBoundingClientRect(), w = (r.width-14)/2
-  const place = (el,x) => Object.assign(el.style,{left:x+'px',top:r.top-m.top+'px',width:w+'px',height:r.height+'px',bottom:'auto',right:'auto',translate:'none',transform:'none',margin:0,zIndex:5})
+  const r = again.getBoundingClientRect(), m = again.offsetParent.getBoundingClientRect(), w = (r.width-14)/2
+  if (getComputedStyle(again).position === 'static') { // 縦に並べて置いている遊び。抜けた分の場所を残し、上の絵が動かないようにする
+    const space = document.createElement('div')
+    space.style.cssText = 'width:'+r.width+'px;height:'+r.height+'px'
+    again.before(space)
+  }
+  const place = (el,x) => Object.assign(el.style,{position:'absolute',left:x+'px',top:r.top-m.top+'px',width:w+'px',height:r.height+'px',bottom:'auto',right:'auto',translate:'none',transform:'none',margin:0,zIndex:5})
   const other = document.querySelector('#menu').cloneNode(true)
   other.id = 'other'
   place(again,r.left-m.left)

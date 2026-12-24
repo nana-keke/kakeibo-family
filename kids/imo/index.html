@@ -315,6 +315,26 @@ function arrange(ids) {
   put('kago_mae',L.kago,L.kago.ratio,2100).className = 'basket-front'
   return {kids,plants}
 }
+// たまに、うねの間の土からミミズが頭を出す
+const MIMIZU = [{x:134,y:458},{x:241,y:458},{x:187,y:505}]
+function peek() {
+  if (state.state !== 'play') return
+  const {x,y} = MIMIZU[Math.floor(Math.random()*MIMIZU.length)]
+  const hole = document.createElement('div')
+  hole.className = 'mimizu'
+  hole.style.cssText = `left:${x-30}px;top:${y-60}px;width:60px;height:60px;overflow:hidden;z-index:290`
+  scene.append(hole)
+  const body = put('mimizu',{x:30,y:62,w:42},80/60,0,hole)
+  const soil = put('mimizu_tsuchi',{x,y:y+8,w:54},24/70,291)
+  if (!reduced.matches) {
+    body.style.transformOrigin = 'bottom center'
+    animate(body,[{transform:'translateY(64px)'},{transform:'none',offset:.14},{transform:'rotate(9deg)',offset:.3},{transform:'rotate(-9deg)',offset:.46},
+      {transform:'rotate(9deg)',offset:.62},{transform:'none',offset:.84},{transform:'translateY(64px)'}],2600,'forwards')
+    animate(soil,[{opacity:0},{opacity:1,offset:.08},{opacity:1,offset:.9},{opacity:0}],2600,'forwards')
+  }
+  later(2600,() => { hole.remove(); soil.remove() })
+  later(6000+Math.random()*5000,peek)
+}
 function supper(ids) {
   const goal = document.createElement('div')
   goal.style.cssText = 'inset:0;z-index:3000;background:#ffdc99;opacity:0'
@@ -348,6 +368,7 @@ function start(ids=choose()) {
   const {kids,plants} = arrange(ids)
   sound('tap')
   sayGuide('おいもを抜いてね！')
+  later(3000+Math.random()*3000,peek)
   let press = null, reserved = 0, count = 0, finish = 0, goal
   let previous = performance.now(), clock = 0, lastSoil = -Infinity
 
@@ -588,8 +609,13 @@ home()
 new MutationObserver(() => {
   const again = document.querySelector('#again')
   if (!again || document.querySelector('#other')) return
-  const r = again.getBoundingClientRect(), m = document.querySelector('main').getBoundingClientRect(), w = (r.width-14)/2
-  const place = (el,x) => Object.assign(el.style,{left:x+'px',top:r.top-m.top+'px',width:w+'px',height:r.height+'px',bottom:'auto',right:'auto',translate:'none',transform:'none',margin:0,zIndex:5})
+  const r = again.getBoundingClientRect(), m = again.offsetParent.getBoundingClientRect(), w = (r.width-14)/2
+  if (getComputedStyle(again).position === 'static') { // 縦に並べて置いている遊び。抜けた分の場所を残し、上の絵が動かないようにする
+    const space = document.createElement('div')
+    space.style.cssText = 'width:'+r.width+'px;height:'+r.height+'px'
+    again.before(space)
+  }
+  const place = (el,x) => Object.assign(el.style,{position:'absolute',left:x+'px',top:r.top-m.top+'px',width:w+'px',height:r.height+'px',bottom:'auto',right:'auto',translate:'none',transform:'none',margin:0,zIndex:5})
   const other = document.querySelector('#menu').cloneNode(true)
   other.id = 'other'
   place(again,r.left-m.left)

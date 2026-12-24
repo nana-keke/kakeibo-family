@@ -158,6 +158,31 @@ function sound(kind) {
     voice.stop(now+length)
   } catch {}
 }
+// 飛んでいる間の風の音。速いほど大きく高い
+function wind(speed) {
+  if (!audio || muted || away || document.hidden) return
+  try {
+    let w = voices.get('wind')
+    if (!w) {
+      if (speed < .05) return
+      const buffer = audio.createBuffer(1,audio.sampleRate*2,audio.sampleRate), data = buffer.getChannelData(0)
+      for (let i=0; i<data.length; i++) data[i] = Math.random()*2-1
+      const source = audio.createBufferSource(), filter = audio.createBiquadFilter(), gain = audio.createGain()
+      source.buffer = buffer
+      source.loop = true
+      filter.type = 'bandpass'
+      filter.Q.value = 1.4
+      gain.gain.value = 0
+      source.connect(filter).connect(gain).connect(audio.destination)
+      source.start()
+      w = {filter,gain,stop() { source.stop(); gain.disconnect() }}
+      voices.set('wind',w)
+    }
+    const v = Math.min(1,speed/.6), now = audio.currentTime
+    w.gain.gain.setTargetAtTime(.16*v,now,.07)
+    w.filter.frequency.setTargetAtTime(500+1100*v,now,.07)
+  } catch {}
+}
 function stopGuide() {
   try { window.speechSynthesis?.cancel() } catch {}
 }
@@ -364,6 +389,7 @@ function start(team=cast()) {
       x += dx*step/distance
       y += dy*step/distance
     }
+    wind(dt ? step/dt : 0)
     const float = press === null && !reduced.matches ? 3*Math.sin(elapsed/300)*Math.max(0,1-distance/15) : 0
     const cy = clamp(y+float,60,600)
     hero.style.transform = 'scaleX('+direction+')'
@@ -421,7 +447,7 @@ function start(team=cast()) {
     const dt = clamp(now-last,0,50)
     last = now
     elapsed += dt
-    if (finale) celebrate()
+    if (finale) { wind(0); celebrate() }
     else {
       if (hero.dataset.pose === 'tobu') follow(dt)
       for (const kid of kids) if (kid.jump) land(kid)
@@ -495,8 +521,13 @@ home()
 new MutationObserver(() => {
   const again = document.querySelector('#again')
   if (!again || document.querySelector('#other')) return
-  const r = again.getBoundingClientRect(), m = document.querySelector('main').getBoundingClientRect(), w = (r.width-14)/2
-  const place = (el,x) => Object.assign(el.style,{left:x+'px',top:r.top-m.top+'px',width:w+'px',height:r.height+'px',bottom:'auto',right:'auto',translate:'none',transform:'none',margin:0,zIndex:5})
+  const r = again.getBoundingClientRect(), m = again.offsetParent.getBoundingClientRect(), w = (r.width-14)/2
+  if (getComputedStyle(again).position === 'static') { // 縦に並べて置いている遊び。抜けた分の場所を残し、上の絵が動かないようにする
+    const space = document.createElement('div')
+    space.style.cssText = 'width:'+r.width+'px;height:'+r.height+'px'
+    again.before(space)
+  }
+  const place = (el,x) => Object.assign(el.style,{position:'absolute',left:x+'px',top:r.top-m.top+'px',width:w+'px',height:r.height+'px',bottom:'auto',right:'auto',translate:'none',transform:'none',margin:0,zIndex:5})
   const other = document.querySelector('#menu').cloneNode(true)
   other.id = 'other'
   place(again,r.left-m.left)

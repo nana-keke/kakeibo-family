@@ -113,3 +113,45 @@
 })()
 
 
+
+;(() => {
+  const ink = '#293953'
+  const svg = (w,h,body,line=4) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"${w===375?' preserveAspectRatio="xMidYMax slice"':''}><g stroke="${ink}" stroke-width="${line}" stroke-linejoin="round" stroke-linecap="round">${body}</g></svg>`
+  const p = (d,c='none',s=ink,w=4) => `<path d="${d}" fill="${c}" stroke="${s}" stroke-width="${w}"/>`
+  const flat = (d,c) => p(d,c,'none')
+  const e = (x,y,a,b,c,s='none',w=4) => `<ellipse cx="${x}" cy="${y}" rx="${a}" ry="${b}" fill="${c}" stroke="${s}" stroke-width="${w}"/>`
+  const at = (x,y,k,b,r=0) => `<g transform="translate(${x} ${y}) rotate(${r}) scale(${k})">${b}</g>`
+  const pair = b => b+`<g transform="translate(120 0) scale(-1 1)">${b}</g>`
+  const bow = p('M0 0Q-19-17-16 1T0 6Q18 19 16 1T0 0Z','#ff617b',ink,3)+e(0,3,5,5,'#ffbd94',ink,3)
+  const kids = {
+    midori:['#80dc65','#48b873',at(59,18,1,p('M0 0Q-17 1-19-12Q-6-15 0-4Q4-17 18-15Q18-2 0 0Z','#36bd86',ink,3))],
+    kiiro:['#ffda56','#ffad49',at(59,17,1,p('M-14 0Q-14-16 1-14Q15-14 15 0Z','#59bbf1',ink,3)+p('M-16 0H20','none',ink,5))],
+    momo:['#ffa8be','#f27d9a',at(87,15,.94,bow,19)],
+    sora:['#7ddaf8','#48b6e0',at(36,17,1,p('M0-14L5-6L15-5L8 2L9 12L0 8L-10 12L-8 2L-15-5L-5-6Z','#ffdc58',ink,3),-14)],
+    mikan:['#ffac51','#f58349',at(59,17,1,p('M-15 0Q-16-12-2-12L8-11Q19-9 14 0Z','#ff795e',ink,3)+p('M0-12l3-3','none',ink,3))]
+  }
+  function startled([c,d,trim]) {
+    const legs = pair(
+      p('M42 82C22 68 6 86 21 102C5 106 13 117 24 117H47L50 100Z',d)
+      +e(25,89,5,4,c))
+    const belly = e(60,87,29,27,c,ink)+e(60,93,21,18,'#fff6c7')
+    const arms = p('M39 74Q17 63 14 31C22 24 18 17 12 22C11 12 4 13 5 23C0 24 2 31 5 34Q5 69 33 87Z',c)
+      +p('M81 75Q101 67 106 43C99 36 103 29 109 34C110 24 117 26 115 36C121 38 117 45 115 46Q111 73 87 87Z',c)
+    const face = p('M16 47C10 24 30 6 49 20Q60 17 71 20C90 6 110 24 104 47C120 77 79 78 60 78S0 77 16 47Z',c)
+      +flat('M17 57Q24 73 60 72Q96 73 103 57Q102 76 60 76Q18 76 17 57',d)
+      +pair(e(35,37,15.5,15.5,'#fffef6',ink,3)
+        +e(37,38,4.7,5.4,ink)+e(35.5,36,1.7,1.8,'white')
+        +p('M26 29Q34 28 40 22','none',ink,3.5)
+        +e(29,59,9,5,'#ff8985')+e(55,47,1.6,2,ink))
+      +p('M44 65C44 60 49 52 56 56Q60 59 64 56C71 52 76 60 76 65Q75 71 68 69Q60 67 52 69Q45 71 44 65Z','#863d50',ink,3.4)
+      +flat('M49 66Q54 60 60 63Q66 60 71 66Q60 64 49 66Z','#ff9096')
+      +trim
+      +p('M60 24C58 28 54 32 55 36C56 42 65 41 65 35Q65 31 60 24Z','#77e1ff',ink,2.4)
+      +e(58.5,34.5,1.4,2,'white')
+    return svg(120,120,legs+arms+belly+face)
+  }
+  const poses = {}
+  for(const [id,colors] of Object.entries(kids)) poses['kaeru/'+id+'_b']=startled(colors)
+  window.ART = Object.assign(window.ART || {}, poses)
+})()

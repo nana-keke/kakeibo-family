@@ -86,6 +86,7 @@ body:not([data-state=home]) #menu { display:none }
 <script>
 const ANIMALS = ['usagi','kuma','neko','buta','saru']
 const {bus:B,handle:H,road:R,machi:M,goal:G,seats} = LAYOUT
+const HUB = 44 // ハンドルの真ん中。押すとクラクション
 const main = document.querySelector('main')
 const board = document.querySelector('#screen')
 const state = document.body.dataset
@@ -430,7 +431,9 @@ function start(route=choose()) {
   scene.onpointerdown = e => {
     if (press || e.button !== 0) return
     const p = point(e)
-    press = {id:e.pointerId,...p,round:Math.hypot(p.x-H.x,p.y-H.y)<=H.w/2+10}
+    const far = Math.hypot(p.x-H.x,p.y-H.y)
+    press = {id:e.pointerId,...p,round:far<=H.w/2+10,tap:far>HUB && far<=H.w/2+10,moved:0}
+    if (far<=HUB) sound('horn')
     scene.setPointerCapture(e.pointerId)
     if (phase==='wait' && (hit(bus,e) || hit(stops[riders].el,e))) enter('board')
   }
@@ -448,11 +451,14 @@ function start(route=choose()) {
         Math.atan2(x*dy-y*dx,x*(x+dx)+y*(y+dy))*180/Math.PI
     }
     Object.assign(press,p)
+    press.moved += Math.hypot(dx,dy)
     angle = Math.max(-100,Math.min(100,angle+change*limit))
     if (phase==='wait' && angle*stops[riders].dir>=8) enter('board')
   }
   scene.onpointerup = scene.onpointercancel = scene.onlostpointercapture = e => {
-    if (press?.id === e.pointerId) cancel()
+    if (press?.id !== e.pointerId) return
+    if (e.type==='pointerup' && press.tap && press.moved<12) sound('horn') // ふちは、回さずに離した時だけ鳴らす
+    cancel()
   }
 
   function boardAnimal(stop,carX,tilt) {
@@ -582,8 +588,13 @@ home()
 new MutationObserver(() => {
   const again = document.querySelector('#again')
   if (!again || document.querySelector('#other')) return
-  const r = again.getBoundingClientRect(), m = document.querySelector('main').getBoundingClientRect(), w = (r.width-14)/2
-  const place = (el,x) => Object.assign(el.style,{left:x+'px',top:r.top-m.top+'px',width:w+'px',height:r.height+'px',bottom:'auto',right:'auto',translate:'none',transform:'none',margin:0,zIndex:5})
+  const r = again.getBoundingClientRect(), m = again.offsetParent.getBoundingClientRect(), w = (r.width-14)/2
+  if (getComputedStyle(again).position === 'static') { // 縦に並べて置いている遊び。抜けた分の場所を残し、上の絵が動かないようにする
+    const space = document.createElement('div')
+    space.style.cssText = 'width:'+r.width+'px;height:'+r.height+'px'
+    again.before(space)
+  }
+  const place = (el,x) => Object.assign(el.style,{position:'absolute',left:x+'px',top:r.top-m.top+'px',width:w+'px',height:r.height+'px',bottom:'auto',right:'auto',translate:'none',transform:'none',margin:0,zIndex:5})
   const other = document.querySelector('#menu').cloneNode(true)
   other.id = 'other'
   place(again,r.left-m.left)

@@ -100,7 +100,8 @@ const mute = document.querySelector('#mute')
 const tones = {
   tap:[420,540,.08], right:[540,830,.28],
   squeeze:[210,620,.45,.035], hop:[285,860,.22,.055],
-  leap:[255,1090,.34,.055], splash:[510,135,.14,.06]
+  leap:[255,1090,.34,.055], splash:[510,135,.14,.06],
+  dobon:[640,95,.38,.13]
 }
 const voices = new Map()
 let audio, muted = false
@@ -340,7 +341,7 @@ function start(ids=choose()) {
 
   let count = 0, ha = -1, kid, press = null, hint
   let phase = 'ready', elapsed = 0, frame = 0, last = 0
-  let from, to, target, big, duration
+  let from, to, target, big, duration, miss = false, fell = -1, wet
   function position(i) {
     if (i < 0) return L.ko[count]
     if (i === 4) return L.seki[count]
@@ -377,6 +378,9 @@ function start(ids=choose()) {
     from = position(ha)
     to = position(target)
     duration = big ? 750 : 520
+    // たまに届かず、葉と葉の間の水へ落ちる。同じ子が落ちるのは1回まで
+    miss = ha >= 0 && fell !== count && Math.random() < .2
+    if (miss) to = {x:(from.x+to.x)/2,y:(from.y+to.y)/2,w:to.w}
     phase = 'flight'
     elapsed = 0
     showTarget(-1)
@@ -410,13 +414,48 @@ function start(ids=choose()) {
     animate(leaves[ha],dip,280)
     animate(kid,dip,280)
   }
+  function fall() {
+    miss = false
+    fell = count
+    phase = 'wet'
+    elapsed = 0
+    kid.dataset.state = 'ochita'
+    kid.innerHTML = art(ids[count]+'_b')
+    place(kid,{...to,y:to.y+to.w*.2},Math.round(to.y))
+    kid.style.clipPath = 'inset(-30% -30% 32% -30%)' // 水の下は見せない
+    sound('dobon')
+    frame = requestAnimationFrame(tick) // 着地で止まる時計を、水の中でも進める
+    wet = document.createElement('div')
+    wet.className = 'ripple'
+    place(wet,{x:to.x,y:to.y+to.w*.04,w:to.w*1.25,ratio:.3},Math.round(to.y)-1)
+    scene.append(wet)
+    if (reduced.matches) return
+    animate(wet,[{transform:'scale(.6)',opacity:0},{transform:'none',opacity:1}],220)
+    kid.animate([{translate:'0 0',rotate:'-7deg'},{translate:'0 5px',rotate:'7deg'},{translate:'0 0',rotate:'-7deg'}],{duration:300,iterations:5})
+  }
+  // 手前の岸の、初めの場所へ戻る
+  function climb() {
+    wet.remove()
+    kid.style.clipPath = ''
+    from = to
+    target = -1
+    to = position(-1)
+    big = false
+    duration = 620
+    phase = 'flight'
+    elapsed = 0
+    if (!reduced.matches) kid.innerHTML = art(ids[count]+'_tobu')
+    sound('hop')
+  }
   function land() {
+    if (miss) return fall()
     ha = target
     kid.dataset.ha = ha
     place(kid,to,Math.round(to.y))
     kid.innerHTML = art(ids[count]+(ha===4 ? '_a' : ''))
-    splash()
+    if (ha >= 0) splash()
     phase = 'ready'
+    if (ha < 0) invite()
     if (ha === 4) {
       kid.dataset.state = 'tsuita'
       bounce(mother)
@@ -445,7 +484,7 @@ function start(ids=choose()) {
     } else if (phase === 'flight') {
       if (elapsed >= duration) return land()
       if (!reduced.matches) fly(elapsed/duration)
-    }
+    } else if (phase === 'wet' && elapsed >= 1500) climb()
     frame = requestAnimationFrame(tick)
   }
   function release() {
@@ -558,8 +597,13 @@ home()
 new MutationObserver(() => {
   const again = document.querySelector('#again')
   if (!again || document.querySelector('#other')) return
-  const r = again.getBoundingClientRect(), m = document.querySelector('main').getBoundingClientRect(), w = (r.width-14)/2
-  const place = (el,x) => Object.assign(el.style,{left:x+'px',top:r.top-m.top+'px',width:w+'px',height:r.height+'px',bottom:'auto',right:'auto',translate:'none',transform:'none',margin:0,zIndex:5})
+  const r = again.getBoundingClientRect(), m = again.offsetParent.getBoundingClientRect(), w = (r.width-14)/2
+  if (getComputedStyle(again).position === 'static') { // 縦に並べて置いている遊び。抜けた分の場所を残し、上の絵が動かないようにする
+    const space = document.createElement('div')
+    space.style.cssText = 'width:'+r.width+'px;height:'+r.height+'px'
+    again.before(space)
+  }
+  const place = (el,x) => Object.assign(el.style,{position:'absolute',left:x+'px',top:r.top-m.top+'px',width:w+'px',height:r.height+'px',bottom:'auto',right:'auto',translate:'none',transform:'none',margin:0,zIndex:5})
   const other = document.querySelector('#menu').cloneNode(true)
   other.id = 'other'
   place(again,r.left-m.left)

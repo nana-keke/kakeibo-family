@@ -77,7 +77,8 @@ body:not([data-state=home]) #menu { display:none }
 <script src="layout.js"></script>
 <script>
 const TSURIBITO = ['neko','kuma','penguin']
-const MONO = ['m_aka','m_ao','m_fugu','m_tako','m_kani','m_kame','m_ika','m_naga']
+const MONO = ['m_aka','m_ao','m_fugu','m_tako','m_kani','m_kame','m_ika']
+const GOMI = ['m_naga','m_kan','m_taiya','m_yakan'] // 毎回1つだけ混ざる
 const L = LAYOUT
 const main = document.querySelector('main')
 const board = document.querySelector('#screen')
@@ -85,7 +86,7 @@ const state = document.body.dataset
 let drag, width, scene, k
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const mute = document.querySelector('#mute')
-const tones = {tap:[420,540,.08],right:[540,830,.28,.07],plop:[240,890,.14,.065]}
+const tones = {tap:[420,540,.08],right:[540,830,.28,.07],plop:[240,890,.14,.065],are:[430,190,.42,.09]}
 const voices = new Map()
 let audio, muted = false
 function enableAudio() {
@@ -270,7 +271,9 @@ function choose(previous) {
 }
 function pickFish() {
   const pool = [...MONO]
-  return L.mono.map(() => pool.splice(Math.floor(Math.random()*pool.length),1)[0])
+  const ids = L.mono.map(() => pool.splice(Math.floor(Math.random()*pool.length),1)[0])
+  ids[Math.floor(Math.random()*ids.length)] = GOMI[Math.floor(Math.random()*GOMI.length)]
+  return ids
 }
 function arrange(who,ids) {
   Object.assign(scene.dataset,{count:0,phase:'tarasu'})
@@ -424,6 +427,13 @@ function start(who=choose(),ids=pickFish()) {
     if (y > 195) return
     splash(x+L.saki.dx)
     flight = {time:0,x:target.x,y:target.y}
+    if (GOMI.includes(target.id)) { // ゴミだった！ とあせる
+      angler.innerHTML = art(who+'_b')
+      angler.dataset.face = 'b'
+      sound('are')
+      if (!reduced.matches) angler.animate([-4,4,-4,4,0].map(x => ({transform:'translateX('+x+'px)'})),420)
+      later(1500,() => { angler.innerHTML = art(who); delete angler.dataset.face })
+    }
   }
   function land() {
     target.el.dataset.state = 'oke'
@@ -431,13 +441,15 @@ function start(who=choose(),ids=pickFish()) {
     caught.push(target)
     scene.dataset.count = caught.length
     scene.dataset.phase = 'tarasu'
-    bounce(angler)
-    sound('right')
+    if (!GOMI.includes(target.id)) {
+      bounce(angler)
+      sound('right')
+    }
     target = flight = null
     aim = press
     chase = bend = 0
     y = 185
-    if (caught.length === fish.length) later(800,() => done(who,caught))
+    if (caught.length === fish.length) later(GOMI.includes(caught.at(-1).id) ? 1500 : 800,() => done(who,caught))
   }
   function tick(now) {
     const dt = clamp((now-last)/1000,0,.05)
@@ -577,8 +589,13 @@ home()
 new MutationObserver(() => {
   const again = document.querySelector('#again')
   if (!again || document.querySelector('#other')) return
-  const r = again.getBoundingClientRect(), m = document.querySelector('main').getBoundingClientRect(), w = (r.width-14)/2
-  const place = (el,x) => Object.assign(el.style,{left:x+'px',top:r.top-m.top+'px',width:w+'px',height:r.height+'px',bottom:'auto',right:'auto',translate:'none',transform:'none',margin:0,zIndex:5})
+  const r = again.getBoundingClientRect(), m = again.offsetParent.getBoundingClientRect(), w = (r.width-14)/2
+  if (getComputedStyle(again).position === 'static') { // 縦に並べて置いている遊び。抜けた分の場所を残し、上の絵が動かないようにする
+    const space = document.createElement('div')
+    space.style.cssText = 'width:'+r.width+'px;height:'+r.height+'px'
+    again.before(space)
+  }
+  const place = (el,x) => Object.assign(el.style,{position:'absolute',left:x+'px',top:r.top-m.top+'px',width:w+'px',height:r.height+'px',bottom:'auto',right:'auto',translate:'none',transform:'none',margin:0,zIndex:5})
   const other = document.querySelector('#menu').cloneNode(true)
   other.id = 'other'
   place(again,r.left-m.left)

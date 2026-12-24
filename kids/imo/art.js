@@ -197,3 +197,30 @@
   }
 })();
 
+
+window.ART = Object.assign(window.ART || {}, {
+  'imo/mimizu': `<svg viewBox="0 0 60 80" xmlns="http://www.w3.org/2000/svg">
+    <g stroke="#293953" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="#ff9eb2" d="M17 82C17 63 29 57 19 43C10 39 4 33 4 23C4 11 13 3 26 3C40 3 49 12 49 24Q49 34 42 40C56 58 43 68 43 82"/>
+      <path fill="none" stroke="#c85878" stroke-width="2.5" d="M22 48Q32 50 43 43M24 59Q35 62 47 56M20 70Q31 74 43 69"/>
+      <path fill="none" stroke="#ffdae0" d="M12 16Q14 11 20 10"/>
+      <g stroke="none">
+        <ellipse cx="17" cy="22" rx="2.8" ry="3.7" fill="#293953"/>
+        <ellipse cx="36" cy="22" rx="2.8" ry="3.7" fill="#293953"/>
+        <circle cx="16.2" cy="20.7" r="1.1" fill="white"/>
+        <circle cx="35.2" cy="20.7" r="1.1" fill="white"/>
+        <ellipse cx="13.5" cy="28" rx="4.2" ry="2.4" fill="#ff9386"/>
+        <ellipse cx="39.5" cy="28" rx="4.2" ry="2.4" fill="#ff9386"/>
+      </g>
+      <path fill="none" stroke-width="2.5" d="M21 29Q26.5 36 32 29"/>
+    </g>
+  </svg>`,
+  'imo/mimizu_tsuchi': `<svg viewBox="0 0 70 24" xmlns="http://www.w3.org/2000/svg">
+    <g stroke-linecap="round" stroke-linejoin="round">
+      <ellipse cx="35" cy="19" rx="32" ry="4" fill="#aa5b39"/>
+      <path fill="#c97a44" stroke="#82462f" stroke-width="2" d="M2 19Q4 12 11 13Q13 5 21 7Q27 0 37 4Q46 1 51 8Q59 7 61 14Q66 13 68 19Q36 25 2 19Z"/>
+      <path fill="none" stroke="#f6b86e" stroke-width="2.5" d="M16 10l4-.5M25 8q3-3 8-2.5M45 7l2 2"/>
+      <path fill="none" stroke="#9f5436" stroke-width="2.5" d="M9 17h4M38 16h5M54 14h2"/>
+    </g>
+  </svg>`,
+});

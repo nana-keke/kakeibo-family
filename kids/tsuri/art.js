@@ -183,3 +183,65 @@
     'tsuri/m_ika':squid, 'tsuri/m_naga':boot
   })
 })()
+
+
+;(() => {
+  const ink = '#293953'
+  const path = (fill,d,w=3.6) => `<path fill="${fill}" d="${d}" stroke="${w?ink:'none'}" stroke-width="${w}"/>`
+  const shine = (d,c='#fff7df',w=3.5) => `<path fill="none" d="${d}" stroke="${c}" stroke-width="${w}"/>`
+  const oval = (x,y,a,b,c,w=0) => `<ellipse cx="${x}" cy="${y}" rx="${a}" ry="${b}" fill="${c}" stroke="${w?ink:'none'}" stroke-width="${w}"/>`
+  const item = body => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 80"><g stroke="${ink}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">${body}</g></svg>`
+
+  // 元絵のほおと帽子の間だけを差し替え、さおを握る前脚もそのまま残す。
+  const wideEye = x => oval(x,51,8,8,'white',2.6)+oval(x+1,52,3,3,ink)+oval(x,51,1,1,'white')
+  function startled(id) {
+    const base = window.ART['tsuri/'+id]
+    const eyes = base.indexOf('<ellipse cx="56" cy="51"')
+    const hat = base.indexOf('<path fill="#ffda72"')
+    const mouth = id==='penguin'
+      ? path('#ffb537','M59 62Q70 51 81 62Q80 75 70 76Q60 75 59 62Z',2.7)+oval(70,66,6,5,'#932f43')
+      : oval(70,59,id==='neko'?4:6,3,ink)+oval(70,69,7,6.5,'#932f43',2.6)
+    return base.slice(0,eyes)+wideEye(56)+wideEye(84)+
+      shine('M47 42Q53 42 58 37M82 37Q87 42 93 42',ink,3.3)+
+      mouth+oval(70,id==='penguin'?68:71,4,2.4,'#ff8881')+
+      path('#60d6ff','M32 35C30 40 24 46 24 51C24 61 40 61 40 51Q40 45 32 35Z',2.6)+
+      shine('M29 48l-1 4','white',2.6)+base.slice(hat)
+  }
+
+  const can = item(`<g transform="rotate(24 50 40)">`+
+    path('#ff6656','M24 15L76 15L77 28L65 38L76 48L75 64Q52 76 25 64L23 53L34 43L24 34Z')+
+    path('#d9434b','M74 23L62 38L72 49L71 63Q59 68 46 67L58 51L43 42L62 30Z',0)+
+    path('#ffcf48','M25 29Q42 37 58 32L46 41L62 49Q47 54 30 47L34 43L25 34Z',0)+
+    shine('M25 35L35 43L48 43M76 28L64 38L55 40M64 38L75 48',ink,3)+
+    path('#acc7d7','M24 61Q50 70 76 61Q80 65 74 69Q50 78 26 69Q20 66 24 61Z')+
+    oval(50,15,28,10,'#d7edf3',3.6)+oval(60,15,10,4.8,ink)+oval(42,15,7,3.5,'#f5ffff',2.4)+
+    shine('M31 26l1 5M31 54l3-3M32 13l3-1')+'</g>')
+
+  const tire = item(`<g transform="rotate(-18 50 40)">`+
+    `<path fill="#455670" fill-rule="evenodd" d="M10 40C10 18 24 5 43 5H57C76 5 90 19 90 40S76 75 57 75H43C24 75 10 61 10 40Z M40 40C40 28 48 21 57 21S74 28 74 40S66 59 57 59S40 52 40 40Z"/>`+
+    shine('M33 8l15 3M21 17l16 4M13 28l15 4M11 41l15 3M15 55l15 2M23 66l15 1',ink,3.4)+
+    `<path fill="#657894" fill-rule="evenodd" d="M26 40a31 35 0 1 0 62 0a31 35 0 1 0-62 0 M42 40a15 18 0 1 0 30 0a15 18 0 1 0-30 0"/>`+
+    path('#394861','M52 23C66 29 66 51 52 57C78 65 79 15 52 23Z',3)+
+    shine('M34 31Q38 18 50 14M56 13h3','#b3c7d9',4)+
+    shine('M77 49Q73 61 62 65','#435570',3)+shine('M83 32l-6 3 3 5-4 2',ink,2.5)+'</g>')
+
+  const kettle = item(
+    path('none','M35 38C26-2 85-7 79 40',11)+
+    shine('M35 38C26-2 85-7 79 40','#a56042',4)+
+    shine('M39 19Q44 9 58 9',ink,12)+shine('M39 19Q44 9 58 9','#ff8654',5)+
+    path('#ffc145','M42 46Q25 47 20 29L7 35Q13 64 39 66Z')+
+    path('#e8972b','M15 41Q21 55 34 55L36 63Q21 61 15 41Z',0)+
+    oval(13,31,10,4.5,'#854b39',3)+
+    path('#ffca47','M39 35Q27 43 27 57Q27 73 43 74H73Q91 74 90 57L79 51L87 46Q84 39 75 35Z')+
+    path('#f49a30','M77 39L72 52L84 59Q76 70 32 65Q35 73 48 72H73Q88 72 88 58L77 51L85 46Z',0)+
+    shine('M86 46L77 51L68 50M77 51L89 57',ink,3)+
+    oval(57,25,7,6,'#ff7852',3)+
+    path('#ffad31','M34 36Q37 27 57 27Q77 27 80 36Q57 41 34 36Z')+
+    shine('M37 55Q38 48 44 45M45 32l7-1M18 40l3 5'))
+
+  window.ART = Object.assign(window.ART || {}, {
+    'tsuri/neko_b':startled('neko'), 'tsuri/kuma_b':startled('kuma'),
+    'tsuri/penguin_b':startled('penguin'),
+    'tsuri/m_kan':can, 'tsuri/m_taiya':tire, 'tsuri/m_yakan':kettle
+  })
+})()

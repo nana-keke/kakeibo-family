@@ -555,17 +555,18 @@ addEventListener('pointermove',e => {
 },true)
 for (const type of ['pointerup','pointercancel']) addEventListener(type,e => touches.delete(e.pointerId),true)
 // 小さい子の押し方（指がずれる・少し外を押す・手のひらが触れている）でも効くよう、click に頼らず指を離した時に反応する。
-// 最初の画面はどこを押しても始まる。戻る・消音は誤操作を防ぐため click のまま
+// 最初の画面はどこを押しても始まる
 const pressed = new Map()
 document.addEventListener('pointerdown',e => {
   if (e.button !== 0) return
   const button = e.target.closest?.('button,a')
-  if (button && /^(home|mute|menu)$/.test(button.id)) return
-  if (button || state.state === 'home') pressed.set(e.pointerId,button || document.querySelector('#start'))
+  if (button || state.state === 'home') pressed.set(e.pointerId,{button:button || document.querySelector('#start'),at:performance.now()})
 },true)
 document.addEventListener('pointerup',e => {
-  const button = pressed.get(e.pointerId)
+  const {button,at} = pressed.get(e.pointerId) || {}
   pressed.delete(e.pointerId)
+  // 戻る・消音は、短く押してその上で離した時だけ（手のひらが乗っていただけでは効かせない）
+  if (/^(home|mute|menu)$/.test(button?.id) && (performance.now()-at > 700 || !button.contains(document.elementFromPoint(e.clientX,e.clientY)))) return
   // 押している間に画面が変わっていたら何もしない
   if (button?.isConnected) {
     handled = {button,at:performance.now()}
@@ -573,10 +574,10 @@ document.addEventListener('pointerup',e => {
   }
 },true)
 document.addEventListener('pointercancel',e => pressed.delete(e.pointerId),true)
-// 上で反応した直後に届く、同じボタンの click を二重に効かせない
+// 上で反応した直後に届く click を二重に効かせない（画面が替わった時は、同じ場所に出た別のボタンにも）
 let handled
 document.addEventListener('click',e => {
-  if (e.isTrusted && handled?.button.contains(e.target) && performance.now()-handled.at < 400) { e.stopPropagation(); e.preventDefault() }
+  if (e.isTrusted && handled && (!handled.button.isConnected || handled.button.contains(e.target)) && performance.now()-handled.at < 400) { e.stopPropagation(); e.preventDefault() }
 },true)
 home()
 </script>

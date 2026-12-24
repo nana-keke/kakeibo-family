@@ -21,6 +21,11 @@ svg { display:block; width:100%; height:100%; pointer-events:none }
 .kago .missing { background:#ac6946; border-radius:35% }
 .front .missing { clip-path:inset(50% 0 0) }
 .mi .missing { border:2px solid #923e34 }
+/* 何もしなくても、3匹が順番に跳ねる */
+body:not([data-state=done]) .ko { animation:hop 2.8s ease-out infinite }
+.ko[data-slot="1"] { animation-delay:.9s !important }
+.ko[data-slot="2"] { animation-delay:1.8s !important }
+@keyframes hop { 0%,32%,48%,62%,100% { transform:none } 40% { transform:translateY(-18px) } 55% { transform:translateY(-11px) } }
 body[data-state=play] #scene { cursor:pointer }
 html, body { overflow:hidden; touch-action:none; overscroll-behavior:none }
 body { padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }
@@ -135,16 +140,17 @@ function fanfare(now) {
       voice.stop(end)
     }
 }
-function rustle(now) {
-  const buffer = audio.createBuffer(1,Math.ceil(audio.sampleRate*.13),audio.sampleRate)
+// 葉のこすれる音。count 回の「ガサ」をつなげる
+function rustle(now,count) {
+  const buffer = audio.createBuffer(1,Math.ceil(audio.sampleRate*.13*count),audio.sampleRate)
   const data = buffer.getChannelData(0)
-  for (let i=0; i<data.length; i++) data[i] = (Math.random()*2-1)*Math.sin(Math.PI*i/data.length)
+  for (let i=0; i<data.length; i++) data[i] = (Math.random()*2-1)*Math.abs(Math.sin(Math.PI*count*i/data.length))
   const source = audio.createBufferSource(), filter = audio.createBiquadFilter()
   source.buffer = buffer
   filter.type = 'bandpass'
-  filter.frequency.value = 3100
+  filter.frequency.value = 2600
   const gain = audio.createGain()
-  gain.gain.value = .028
+  gain.gain.value = .2
   source.connect(filter).connect(gain).connect(audio.destination)
   voices.set('leaf',source)
   source.onended = () => { if (voices.get('leaf') === source) voices.delete('leaf') }
@@ -155,7 +161,7 @@ function sound(kind,index=0) {
   try {
     const now = audio.currentTime
     if (kind === 'done') return fanfare(now)
-    if (kind === 'leaf') return rustle(now)
+    if (kind === 'leaf') return rustle(now,index || 1)
     const pitch = 440+index*42
     const [from,to,length,volume=.095] = kind === 'pon' ? [pitch*1.5,pitch,.14,.074] : tones[kind]
     const gain = audio.createGain()
@@ -487,6 +493,10 @@ function start(ids=shuffle(ANIMALS).slice(0,3)) {
     if (scene.hasPointerCapture(id)) scene.releasePointerCapture(id)
   }
   drag = {cancel}
+  function onTree(e) {
+    const r = current.trunk.getBoundingClientRect()
+    return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom
+  }
   scene.onpointerdown = e => {
     if (press || e.button !== 0) return
     const x = e.clientX/k, y = e.clientY/k
@@ -496,6 +506,10 @@ function start(ids=shuffle(ANIMALS).slice(0,3)) {
     })
     press = {id:e.pointerId,start:x,x,y,hit}
     scene.setPointerCapture(e.pointerId)
+    if (onTree(e)) {
+      sound('leaf',3)
+      lastLeaf = clock+250 // 鳴り終わるまで次を重ねない
+    }
   }
   scene.onpointermove = e => {
     if (press?.id !== e.pointerId) return
@@ -504,11 +518,11 @@ function start(ids=shuffle(ANIMALS).slice(0,3)) {
     if (Math.hypot(x-press.start,e.clientY/k-press.y) > 10) press.hit = null
     press.x = x
     // 木が替わる間は数えないが、押したまま次の木をゆらせるよう指は放さない
-    if (!step || phase !== 'pick') return
-    if (clock-lastLeaf >= 145) {
+    if ((step || onTree(e)) && clock-lastLeaf >= 145) {
       sound('leaf')
       lastLeaf = clock
     }
+    if (!step || phase !== 'pick') return
     distance += Math.min(40,step)
     // 停止中には落とさず、次の横移動まで1個分だけ残す。
     if (clock-lastDrop < 180) {

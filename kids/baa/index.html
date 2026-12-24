@@ -450,7 +450,7 @@ function start(ids=choose()) {
   }
   drag = {cancel}
   scene.onpointerdown = e => {
-    if (press || !e.isPrimary || e.button !== 0) return
+    if (press || e.button !== 0) return
     press = {id:e.pointerId}
     scene.setPointerCapture(e.pointerId)
     grab(point(e),true)
@@ -481,6 +481,30 @@ window.onresize = () => {
     else home()
   }
 }
+// 手のひらが先に触れていても遊べるよう、操作役は「動いている指」にする。止まっている指からは、後から来た指へ交代する。
+// 動かしている最中は、別の指が触れても交代しない
+const touches = new Map()
+let player
+const resting = t => !t || performance.now()-t.moved >= 300
+addEventListener('pointerdown',e => {
+  if (e.button !== 0 || !e.isTrusted || e.target.closest?.('#home,#mute,#menu')) return
+  touches.set(e.pointerId,{x:e.clientX,y:e.clientY,moved:-Infinity})
+  if (!resting(touches.get(player))) return
+  if (touches.has(player) && player !== e.pointerId) drag?.cancel()
+  player = e.pointerId
+},true)
+addEventListener('pointermove',e => {
+  const t = touches.get(e.pointerId), mine = player === e.pointerId
+  // 手のひらは少しずれるので、交代には大きめの動きを求める
+  if (!t || Math.hypot(e.clientX-t.x,e.clientY-t.y) < (mine ? 8 : 24)) return
+  const {x,y} = t
+  Object.assign(t,{x:e.clientX,y:e.clientY,moved:performance.now()})
+  if (mine || state.state !== 'play' || !resting(touches.get(player))) return
+  drag?.cancel()
+  player = e.pointerId
+  e.target.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:e.pointerId,pointerType:e.pointerType,clientX:x,clientY:y,buttons:1}))
+},true)
+for (const type of ['pointerup','pointercancel']) addEventListener(type,e => touches.delete(e.pointerId),true)
 // 小さい子の押し方（指がずれる・少し外を押す・手のひらが触れている）でも効くよう、click に頼らず指を離した時に反応する。
 // 最初の画面はどこを押しても始まる。戻る・消音は誤操作を防ぐため click のまま
 const pressed = new Map()

@@ -90,7 +90,7 @@
     kuma:['#bd784f','#ffe1a7','#82d674'],
     zou:['#90c9ef','#ffb4bd','#ff9564']
   }
-  function animal(id,held) {
+  function animal(id,held,surprised=false) {
     const [fur,light,shirt] = animals[id]
     const bird = id==='penguin', bunny = id==='usagi', big = id==='zou'
     const paw = bird?'#ffb638':fur
@@ -107,10 +107,19 @@
       big?'M20 63C13 12 87 12 80 63C80 102 20 102 20 63Z':
       id==='raion'?'M17 66C17 22 83 22 83 66C83 100 17 100 17 66Z':
       'M9 63C9 8 91 8 91 63C91 107 9 107 9 63Z'
-    const eyes = pair(held?line('M27 62Q33 51 39 62',ink,4.6):
+    const eyes = pair(surprised?
+      line('M29 46Q34 41 39 44',ink,3.2)+e(35,58,9,9,'white',ink)+e(35,58,3.6,3.6,ink):
+      held?line('M27 62Q33 51 39 62',ink,4.6):
       e(34,59,5,7,ink)+e(35,56,1.9,2,'white'))
     const smile = p('M41 74Q50 78 59 74Q58 85 50 85Q42 85 41 74Z','#fa7386')
-    const face = bird?p('M38 68Q50 60 62 68Q51 86 38 68Z','#ffba38')+line('M42 70H58',ink,2.5):
+    const gasp = x => e(x,80,5.5,6,ink)+e(x,82,3.6,2.5,'#ff8697')
+    const face = surprised?(
+      bird?e(50,77,10,10,'#ffba38',ink)+at(0,-3,1,gasp(50)):
+      big?gasp(42)+p('M50 69C48 91 65 101 76 82Q78 76 70 75Q66 75 64 80Q61 80 61 69',fur)+
+        line('M52 73H56M53 79H57','#527ea5',2.5):
+      (bunny?'':pair(e(43,75,12,11,light)))+gasp(50)+
+      p('M45 68Q50 65 55 68Q55 71 50 72Q45 71 45 68Z',bunny?'#ff8897':ink)
+    ):bird?p('M38 68Q50 60 62 68Q51 86 38 68Z','#ffba38')+line('M42 70H58',ink,2.5):
       big? p('M41 71Q35 80 46 83Q56 83 58 76','#fc8191')+
         p('M44 69C42 92 54 105 72 89Q77 83 69 79Q65 77 62 82Q55 85 57 69',fur)+line('M46 73H52M47 79H52','#527ea5',2.5):
       (bunny?'':pair(e(43,73,12,11,light)))+smile+
@@ -125,13 +134,17 @@
       (bird?fill('M15 65Q17 30 50 47Q83 30 85 65C85 100 15 100 15 65Z',light):'')+
       pair(e(big?30:25,70,big?7:8,4.8,'#ff9293'))+eyes+face+
       (held?
-        p('M22 99Q7 106 13 123Q19 134 30 124L34 113',fur,ink,4)+
+        (surprised?
+          p('M33 105Q32 95 28 88C36 74 17 69 11 81Q6 90 15 105Q23 116 33 105Z',fur,ink,4)+
+          line('M28 88Q24 86 22 88',ink,2.5):
+          p('M22 99Q7 106 13 123Q19 134 30 124L34 113',fur,ink,4))+
         e(104,94,13,12,fur,ink)+line('M108 97L115 95',ink,2.5):
         pair(p('M24 99C8 100 13 123 32 121C54 118 47 94 33 99L29 102',fur,ink,4))),4)
   }
   for (const id of Object.keys(animals)) {
     art['ice/'+id] = animal(id,false)
     art['ice/'+id+'_a'] = animal(id,true)
+    art['ice/'+id+'_b'] = animal(id,true,true)
   }
   window.ART = Object.assign(window.ART || {}, art)
 })()

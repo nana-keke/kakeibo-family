@@ -22,6 +22,11 @@ svg { display:block; width:100%; height:100%; pointer-events:none }
 #lever .missing { background:#ff5045; border-radius:14px }
 .base .missing, .densha .missing { background:#85dcf2; border:3px solid #293953; border-radius:16px }
 .ko .missing { border:3px solid #293953 }
+/* 出番を待つ動物は、何もしなくても順番に跳ねる */
+.ko ~ .ko { --machi:.9s }
+.ko ~ .ko ~ .ko { --machi:1.8s }
+body:not([data-state=done]) .ko[data-state=matsu] { animation:pyon 2.8s ease-out var(--machi,0s) infinite }
+@keyframes pyon { 0%,32%,48%,62%,100% { transform:none } 40% { transform:translateY(-18px) } 55% { transform:translateY(-11px) } }
 body[data-state=play] #scene { cursor:pointer }
 html, body { overflow:hidden; touch-action:none; overscroll-behavior:none }
 body { padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }
@@ -386,6 +391,7 @@ function start(ids=pick(ANIMALS)) {
     const x = p < .36 ? mix(a.x,185,p/.36) : p < .78 ? 185 : mix(185,b.x,(p-.78)/.22)
     const hop = reduced.matches ? 0 : 7*Math.abs(Math.sin(p*7*Math.PI))
     const w = mix(a.w,b.w,p)
+    el.style.animation = 'none'
     Object.assign(el.style,{
       left:x-w/2+'px', top:mix(a.y,b.y,p)-hop-w*1.25+'px',
       width:w+'px', height:w*1.25+'px'

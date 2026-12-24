@@ -35,6 +35,11 @@ main { position:relative; max-width:430px; margin:auto; overflow:hidden; backgro
 #pie { transition:scale .18s }
 [data-stage=dough] #pie, #bake:enabled, [data-stage=serve] .guest:enabled { animation:pulse 1.5s ease-in-out infinite alternate }
 @keyframes pulse { to { transform:scale(.95) } }
+/* 出番を待つ動物は、何もしなくても順番に跳ねる */
+.guest ~ .guest { --machi:.9s }
+.guest ~ .guest ~ .guest { --machi:1.8s }
+body:not([data-state=done]) .guest:disabled { animation:pyon 2.8s ease-out var(--machi,0s) infinite }
+@keyframes pyon { 0%,32%,48%,62%,100% { transform:none } 40% { transform:translateY(-9px) } 55% { transform:translateY(-5px) } }
 #tray { grid-row:4; display:grid; grid-template-columns:repeat(4,1fr); gap:8px; padding:10px; background:#9c523e44 }
 #tray button { height:clamp(58px,17vw,74px); padding:4px; border-radius:18px; touch-action:none }
 #tray button:disabled { opacity:.42; cursor:default }

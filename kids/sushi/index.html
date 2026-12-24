@@ -1,0 +1,633 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>かいてんずし</title>
+<style>
+* { box-sizing:border-box }
+body { -webkit-touch-callout:none; margin:0; color:#414946; background:#f8f7f2; font: bold 22px system-ui,sans-serif;
+  text-align:center; user-select:none; -webkit-user-select:none }
+button { font:inherit; color:inherit; background:#fffffff2; border:0; border-radius:24px;
+  box-shadow:0 3px 0 #35463d20; cursor:pointer; touch-action:none; padding:0 }
+button:active { background:#f1f1ec }
+svg { display:block; width:100%; height:100%; pointer-events:none }
+#mute { position:absolute; top:12px; right:12px; z-index:5;
+  width:52px; height:52px; border-radius:50%; padding:10px }
+#mute[aria-pressed=true] .waves, #mute[aria-pressed=false] .cross { display:none }
+
+.missing { display:block; width:100%; height:100%; border-radius:50%; background:#ff9662 }
+.ko, .sara { transform-origin:bottom center }
+.ko .missing { background:#ffc986; border:3px solid #293953 }
+.sara > .missing, .tsumu .missing { background:white; border:3px solid #3776aa }
+#rail .missing { background:#dae5ec; border-radius:0 }
+.ko.wait { animation:hop 2.8s var(--delay) infinite }
+@keyframes hop { 0%,32%,48%,62%,100% { transform:none } 40% { transform:translateY(-18px) } 55% { transform:translateY(-11px) } }
+.ko.reach { transform:scaleY(1.07) }
+.ko.eat { animation:mogu .23s infinite }
+@keyframes mogu { 50% { transform:translateY(-4px) scaleY(.97) } }
+body[data-state=play] #scene { cursor:pointer }
+html, body { overflow:hidden; touch-action:none; overscroll-behavior:none }
+body { padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }
+main { position:relative; max-width:430px; margin:auto; overflow:hidden; background:#88dbff;
+  height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) }
+#screen { position:absolute; inset:0 }
+#scene { position:absolute; left:50%; bottom:0; width:375px; height:667px; transform-origin:bottom center }
+#scene div { position:absolute; pointer-events:none }
+#scene svg { overflow:visible }
+#home { position:absolute; top:12px; left:12px; width:52px; height:52px; padding:11px; border-radius:50%; z-index:5 }
+
+#start, #again { position:absolute; left:50%; translate:-50% 0; height:84px }
+#start { background:#ffcc45; width:84px; border-radius:50%; padding:20px 16px 20px 22px }
+#again { background:white; padding:14px }
+.good { left:126.5px; top:434px; width:122px; height:122px; z-index:4000;
+  display:grid; grid-template:100% / 100%; place-items:center; animation:cheer .65s }
+@keyframes cheer { 0% { transform:scale(.6) } 55% { transform:scale(1.2) } }
+.confetti { position:absolute; inset:0; margin:auto; width:8px; height:14px; border-radius:2px;
+  background:#ef8079; rotate:var(--angle); transform:translateY(-42px);
+  animation:scatter 1.2s forwards }
+.confetti:nth-of-type(3n) { background:#55bfa5 }
+.confetti:nth-of-type(3n+1) { background:#efb539 }
+@keyframes scatter {
+  70% { opacity:1 }
+  to { transform:translateY(-135px) rotate(240deg); opacity:0 }
+}
+@media (prefers-reduced-motion:reduce) {
+  * { animation:none !important }
+  .confetti { display:none }
+}
+</style>
+<meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+.others { background:#fffffff2; box-shadow:0 3px 0 #35463d20; display:grid; grid-template-columns:1fr 1fr; gap:4px; -webkit-tap-highlight-color:transparent; touch-action:none }
+.others img { display:block; width:100%; height:100%; min-height:0; object-fit:cover; border-radius:22%; pointer-events:none }
+#menu { position:absolute; top:12px; left:12px; z-index:5; width:72px; height:72px; padding:8px; border-radius:22px }
+body:not([data-state=home]) #menu { display:none }
+#other { position:absolute; padding:8px; border-radius:24px; justify-content:center; grid-template-columns:auto auto; grid-template-rows:1fr 1fr }
+#other img { width:auto; aspect-ratio:1 }
+</style>
+<script src="../memo.js" data-no="29" data-name="かいてんずし"></script>
+<body data-state="home">
+<main>
+<a id="menu" class="others" href="../" aria-label="ほかのあそび" draggable="false"><img src="../shovel.jpg" alt="" draggable="false"><img src="../gohan.jpg" alt="" draggable="false"><img src="../yuki.jpg" alt="" draggable="false"><img src="../pizza.jpg" alt="" draggable="false"></a>
+<button id="mute" aria-label="しょうおん" aria-pressed="false">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M3 9H7L12 5V19L7 15H3Z"/>
+    <path class="waves" d="M16 9Q19 12 16 15M19 6Q25 12 19 18"/>
+    <path class="cross" d="M16 9L22 15M22 9L16 15"/>
+  </svg>
+</button>
+<div id="screen"></div>
+</main>
+<script src="common.js"></script>
+<script src="art.js"></script>
+<script src="layout.js"></script>
+<script>
+const ANIMALS = ['tanuki','azarashi','wani','araiguma','fukurou']
+const NETA = ['maguro','tamago','ikura','ebi','purin','sake','kappa','inari']
+const IRO = ['aka','ao','ki']
+const L = LAYOUT
+let frame
+const main = document.querySelector('main')
+const board = document.querySelector('#screen')
+const state = document.body.dataset
+let drag, width, scene, k
+const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+const mute = document.querySelector('#mute')
+const tones = {tap:[420,540,.08]}
+const voices = new Map()
+let audio, muted = false
+function enableAudio() {
+  try {
+    audio ||= new AudioContext()
+    if (audio.state !== 'running') audio.resume().catch(()=>{})
+  } catch {}
+}
+document.addEventListener('pointerdown', enableAudio, true)
+document.addEventListener('pointerup', enableAudio, true)
+document.addEventListener('keydown', enableAudio, true)
+function silence() {
+  for (const voice of voices.values()) {
+    voice.disconnect?.()
+    voice.stop()
+  }
+  voices.clear()
+}
+// できたときのファンファーレ: [音の高さ, 始まり, 長さ, 音量]
+const FANFARE = [[[67,55],0,.12,.1], [[67,55],.15,.12,.1], [[67,55],.3,.12,.1],
+  [[72,60],.45,.2,.1], [[76,64],.68,.2,.1], [[60,67,72,76,79],.92,1,.075]]
+function fanfare(now) {
+  const out = audio.createGain()
+  out.connect(audio.destination)
+  voices.set('done',{disconnect:() => out.disconnect(), stop() {}})
+  for (const [midis,delay,length,volume] of FANFARE)
+    for (const midi of midis) for (const detune of [-6,6]) {
+      const at = now+delay, end = at+length
+      const voice = audio.createOscillator(), filter = audio.createBiquadFilter(), gain = audio.createGain()
+      voice.type = 'sawtooth'
+      voice.frequency.value = 440*2**((midi-69)/12)
+      voice.detune.value = detune
+      filter.type = 'lowpass'
+      filter.frequency.setValueAtTime(1280,at)
+      filter.frequency.linearRampToValueAtTime(3200,at+.06)
+      filter.frequency.linearRampToValueAtTime(1600,end)
+      gain.gain.setValueAtTime(.0001,at)
+      gain.gain.linearRampToValueAtTime(volume,at+.025)
+      gain.gain.setValueAtTime(volume*.8,at+length*.55)
+      gain.gain.exponentialRampToValueAtTime(.0001,end)
+      voice.connect(filter).connect(gain).connect(out)
+      voice.start(at)
+      voice.stop(end)
+    }
+}
+function sound(kind,index=0) {
+  if (!audio || muted || document.hidden) return
+  try {
+    const now = audio.currentTime
+    if (kind === 'done') return fanfare(now)
+    const pitch = 950+index*100
+    const [from,to,length,volume=.095] = kind === 'clink' ? [pitch*1.6,pitch,.075,.045]
+      : kind === 'bite' ? [510,150,.105,.075] : tones[kind]
+    const gain = audio.createGain()
+    const voice = audio.createOscillator()
+    voice.frequency.setValueAtTime(from,now)
+    voice.frequency.exponentialRampToValueAtTime(to,now+length)
+    voice.connect(gain)
+    gain.gain.setValueAtTime(0,now)
+    gain.gain.linearRampToValueAtTime(volume,now+.012)
+    gain.gain.linearRampToValueAtTime(0,now+length)
+    gain.connect(audio.destination)
+    voices.get(kind)?.stop()
+    voices.set(kind,voice)
+    voice.onended = () => { if (voices.get(kind) === voice) voices.delete(kind) }
+    voice.start(now)
+    voice.stop(now+length)
+  } catch {}
+}
+function stopGuide() {
+  try { window.speechSynthesis?.cancel() } catch {}
+}
+function findVoice() {
+  try {
+    // iPhoneの一覧にはロボット風の声（Eloquence）も混ざるので後回しにし、高品質版があれば優先する
+    const rank = ({voiceURI,name}) => /eloquence|\b(Eddy|Flo|Grandma|Grandpa|Reed|Rocko|Sandy|Shelley)\b/i.test(voiceURI+' '+name) ? 0
+      : /enhanced|premium|拡張|プレミアム/i.test(voiceURI+' '+name) ? 2 : 1
+    return window.speechSynthesis?.getVoices().filter(v => /^ja(-|$)/i.test(v.lang) && v.localService === true)
+      .sort((a,b) => rank(b)-rank(a))[0]
+  } catch {}
+}
+findVoice() // 初回の操作前に音声一覧の読み込みを始める
+function sayGuide(text) {
+  if (muted || document.hidden) return
+  stopGuide()
+  const voice = findVoice()
+  if (!voice) return
+  try {
+    const utterance = new SpeechSynthesisUtterance(text)
+    utterance.lang = voice.lang
+    utterance.voice = voice
+    window.speechSynthesis.speak(utterance)
+  } catch {}
+}
+mute.onclick = () => {
+  muted = !muted
+  mute.setAttribute('aria-pressed',muted)
+  if (muted) {
+    silence()
+    stopGuide()
+  } else sound('tap')
+}
+
+function common(id) {
+  return window.ART?.['common/'+id] || '<span class="missing"></span>'
+}
+const timers = new Set()
+function later(ms,fn) {
+  const id = setTimeout(() => { timers.delete(id); fn() },ms)
+  timers.add(id)
+  return id
+}
+function animate(el,frames,ms,fill='none') {
+  if (!reduced.matches) el.animate(frames,{duration:ms,easing:'ease-out',fill})
+}
+function bounce(el) {
+  animate(el,[{transform:'none'},{transform:'translateY(-7px)'},{transform:'none'}],300)
+}
+let primary
+document.addEventListener('pointerdown',e => {
+  if (e.isPrimary && e.button === 0) primary = e.pointerId
+},true)
+document.addEventListener('click',e => {
+  if (e.pointerType && e.pointerId !== primary) e.stopPropagation()
+},true)
+document.oncontextmenu = e => e.preventDefault()
+function reset(screen) {
+  cancelAnimationFrame(frame)
+  timers.forEach(id => clearTimeout(id))
+  timers.clear()
+  drag?.cancel()
+  drag = null
+  silence()
+  stopGuide()
+  state.state = screen
+  main.style.height = ''
+  width = innerWidth
+  if (screen === 'play') main.style.height = main.clientHeight+'px'
+  k = Math.max(main.clientWidth/375,main.clientHeight/667)
+  board.innerHTML = screen === 'home' ? '' : `<button id="home" aria-label="はじめにもどる">
+    <svg viewBox="0 0 24 24"><path d="M3 10L12 2L21 10V21H15V14H9V21H3Z" fill="none"
+      stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>`
+  if (screen !== 'home') board.firstChild.onclick = home
+  board.insertAdjacentHTML('beforeend','<div id="scene"></div>')
+  scene = board.lastChild
+  scene.style.transform = 'translateX(-50%) scale('+k+')'
+  put('bg',{x:187.5,y:667,w:375},667/375,0)
+}
+
+function art(id) {
+  return window.ART?.['sushi/'+id] || (id.startsWith('bg') ? '' : '<span class="missing"></span>')
+}
+function put(id,{x,y,w},ratio,z) {
+  const el = document.createElement('div')
+  el.style.cssText = `left:${x-w/2}px;top:${y-w*ratio}px;width:${w}px;height:${w*ratio}px;z-index:${z}`
+  el.innerHTML = art(id)
+  scene.append(el)
+  return el
+}
+function choose() {
+  const pool = [...ANIMALS]
+  return L.ko.map(() => {
+    if (!pool.length) pool.push(...ANIMALS)
+    return pool.splice(Math.floor(Math.random()*pool.length),1)[0]
+  })
+}
+function animal(id,pos,i,goal=false) {
+  const el = put(id+(goal ? '_a' : ''),pos,1.25,goal ? 400 : 100)
+  el.className = goal ? 'ko' : 'ko wait'
+  el.style.setProperty('--delay',i*.9+'s')
+  Object.assign(el.dataset,{id,kazu:goal ? 3 : 0})
+  return el
+}
+function home() {
+  const ids = choose()
+  setup(ids,'home')
+  board.insertAdjacentHTML('beforeend',`<button id="start" aria-label="はじめる">
+    <svg viewBox="0 0 56 56"><path d="M12 7L48 28L12 49Z" fill="#293953" stroke="#293953" stroke-width="7" stroke-linejoin="round"/></svg></button>`)
+  const button = board.querySelector('#start')
+  button.style.top = main.clientHeight-(667-602)*k-42+'px'
+  button.onclick = () => start(ids)
+}
+function done(ids) {
+  drag.cancel()
+  drag = null
+  scene.onpointerdown = scene.onpointermove = scene.onpointerup = null
+  scene.onpointercancel = scene.onlostpointercapture = null
+  state.state = 'done'
+  const shop = [...scene.children]
+  shop.forEach(el => el.classList.remove('ko'))
+  const bg = put('bg_goal',{x:187.5,y:667,w:375},667/375,1000)
+  animate(bg,[{opacity:0},{opacity:1}],400)
+  ids.forEach((id,i) => {
+    const el = animal(id,L.goal[i],i,true)
+    el.style.zIndex = 1100
+    animate(el,[{opacity:0},{opacity:1}],400)
+    later(400+i*160,() => bounce(el))
+  })
+  later(400,() => shop.forEach(el => el.remove()))
+  scene.insertAdjacentHTML('beforeend',`<div class="good" role="img" aria-label="できたね">
+      ${common('good')}${Array.from({length:12},(_,i) =>
+        `<span class="confetti" style="--angle:${i*30}deg"></span>`).join('')}</div>`)
+  board.insertAdjacentHTML('beforeend',`<button id="again" aria-label="もういっかい">
+      <svg viewBox="0 0 56 56" fill="none" stroke="#293953" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M44 17A20 20 0 1 0 47 35M44 5V18H31"/></svg></button>`)
+  const again = board.querySelector('#again')
+  again.style.width = 270*k+'px'
+  again.style.top = (main.clientHeight-(667-564)*k)+'px'
+  again.onclick = () => start()
+  sound('done')
+  later(1800,() => sayGuide('できたね！')) // ファンファーレの後に言う
+}
+
+
+function start(ids=choose()) {
+  setup(ids,'play')
+  sound('tap')
+  sayGuide('お寿司を取ってね！')
+}
+function setup(ids,screen) {
+  reset(screen)
+  scene.dataset.count = 0
+  const kids = ids.map((id,i) => ({
+    id, ...L.ko[i], el:animal(id,L.ko[i],i), eaten:0, incoming:0, chewing:0
+  }))
+  put('dai',{x:187.5,y:667,w:375},(667-L.dai.y)/375,300)
+  const rail = document.createElement('div')
+  rail.id = 'rail'
+  rail.style.cssText = 'left:0;top:'+L.rail.y+'px;z-index:350'
+  scene.append(rail)
+  for (let x=-75; x<450; x+=75) {
+    const tile = document.createElement('div')
+    tile.style.cssText = 'left:'+x+'px;top:0;width:75.5px;height:'+L.rail.h+'px'
+    tile.innerHTML = art('rail')
+    rail.append(tile)
+  }
+
+  const {sara,neta,tsumu,kuchi} = L
+  const slots = [], flights = new Set()
+  let serial = Math.floor(Math.random()*NETA.length)
+  let press, held, target, count = 0, idle = 0, scroll = 0, finish = 0
+  function place(p,x,y,scale=1) {
+    p.x = x
+    p.y = y
+    p.el.style.transform = 'translate('+x+'px,'+y+'px) scale('+scale+')'
+  }
+  function fill(slot) {
+    const color = IRO[serial%IRO.length], food = NETA[serial++%NETA.length]
+    const el = put('s_'+color,{x:0,y:0,w:sara.w},sara.ratio,500)
+    el.className = 'sara'
+    Object.assign(el.dataset,{state:'nagare',neta:food})
+    const topping = put('n_'+food,{x:sara.w/2,y:sara.w*sara.ratio/2,w:neta.w},neta.ratio,1)
+    el.append(topping)
+    slot.plate = {el,topping,slot}
+    place(slot.plate,slot.x,sara.y)
+  }
+  for (let i=0; i<5; i++) {
+    const slot = {x:-8+i*112}
+    slots.push(slot)
+    fill(slot)
+  }
+  let pace = 1
+  function belt(dt) {
+    // 続けて取って皿が減ったら、早く流して待たせない
+    pace += ((slots.filter(s => s.plate && s.x > 0 && s.x < 375).length < 2 ? 5 : 1)-pace)*Math.min(1,dt/250)
+    dt *= pace
+    scroll = (scroll+dt*.032)%75
+    rail.style.transform = 'translateX('+-scroll+'px)'
+    for (const s of slots) {
+      s.x -= dt*.032
+      if (s.x < -sara.w/2) {
+        s.plate?.el.remove()
+        s.x += slots.length*112
+        fill(s)
+      }
+      if (s.plate) place(s.plate,s.x,sara.y)
+    }
+  }
+  function nearest(list,x) {
+    return list.reduce((a,b) => !a || Math.abs(b.x-x)<Math.abs(a.x-x) ? b : a,null)
+  }
+  function visible(x) {
+    const span = main.clientWidth/(2*k)+sara.w/2
+    return nearest(slots.filter(s => s.plate && Math.abs(s.x-187.5)<span),x)
+  }
+  function hungry(x) {
+    return nearest(kids.filter(c => c.eaten+c.incoming<3),x)
+  }
+  function pose(c) {
+    const mode = c.chewing ? 'eat' : c.eaten===3 ? '' :
+      c===target || c.incoming ? 'reach' : 'wait'
+    const name = ('ko '+mode).trim()
+    if (c.el.className !== name) c.el.className = name
+  }
+  function aim() {
+    target = held && hungry(press.x)
+    kids.forEach(pose)
+  }
+  function take() {
+    const s = visible(press.x)
+    if (!s || !hungry(press.x)) return
+    held = s.plate
+    s.plate = null
+    held.el.getAnimations().forEach(a => a.cancel())
+    held.el.dataset.state = 'motsu'
+    held.el.style.zIndex = 900
+    Object.assign(held,{fromX:held.x,fromY:held.y,age:0})
+    press.distance = 0
+    aim()
+    follow(0)
+  }
+  function follow(dt) {
+    const t = reduced.matches ? 1 : Math.min(1,(held.age+=dt)/120)
+    place(held,press.x+(held.fromX-press.x)*(1-t)**2,
+      press.y-15+(held.fromY-press.y+15)*(1-t)**2)
+  }
+  function fly(p,child,ms,stack=false) {
+    p.el.dataset.state = 'tobu'
+    flights.add({p,child,ms,stack,x:p.x,y:p.y,age:0})
+  }
+  function release(back=false) {
+    if (!held) return
+    const c = back ? null : target
+    if (c) c.incoming++
+    fly(held,c,back ? 220 : press.distance<20 ? 500 : 300)
+    held = null
+    aim()
+  }
+  function bite(p,c) {
+    p.topping.remove()
+    c.incoming--
+    c.eaten++
+    c.chewing = 700
+    c.el.innerHTML = art(c.id+'_a')
+    pose(c)
+    sound('bite')
+    p.level = c.eaten-1
+    fly(p,c,250,true)
+  }
+  function land(p,c) {
+    p.el.className = 'tsumu'
+    p.el.removeAttribute('data-state')
+    p.el.removeAttribute('data-neta')
+    p.el.style.zIndex = 400+p.level
+    c.el.dataset.kazu = p.level+1
+    scene.dataset.count = ++count
+    sound('clink',count)
+    if (count===9) finish = 900
+  }
+  function advance(f,dt) {
+    const {p,child:c,stack,x,y,ms} = f
+    const t = reduced.matches ? 1 : Math.min(1,(f.age+=dt)/ms)
+    let endX = p.slot.x, endY = sara.y, scale = 1
+    if (stack) {
+      endX = c.x
+      endY = tsumu.y-p.level*tsumu.dy
+      scale = .78+(tsumu.w/sara.w-.78)*t
+    } else if (c) {
+      endX = c.x+c.w*(kuchi.x/120-.5)
+      endY = c.y-c.w*(150-kuchi.y)/120+(.5*sara.w*sara.ratio+.5*neta.w*neta.ratio)*.78
+      scale = 1-.22*t
+    }
+    place(p,x+(endX-x)*t,y+(endY-y)*t-(c ? 80 : 0)*t*(1-t),scale)
+    if (t<1) return
+    flights.delete(f)
+    if (stack) land(p,c)
+    else if (c) bite(p,c)
+    // 長く持っている間に空きが一周していたら、新しい皿を残す。
+    else if (p.slot.plate) p.el.remove()
+    else {
+      p.slot.plate = p
+      p.el.dataset.state = 'nagare'
+      p.el.style.zIndex = 500
+    }
+  }
+  let last = performance.now()
+  function tick(now) {
+    const dt = Math.max(0,Math.min(50,now-last))
+    last = now
+    belt(dt)
+    if (finish && (finish-=dt)<=0) return done(ids)
+    for (const c of kids) {
+      if (!c.chewing) continue
+      c.chewing = Math.max(0,c.chewing-dt)
+      if (!c.chewing) {
+        if (c.eaten<3) c.el.innerHTML = art(c.id)
+        pose(c)
+      }
+    }
+    for (const f of [...flights]) advance(f,dt)
+    if (held) follow(dt)
+    else if (press?.retry && press.y>380) take()
+    if (screen==='play' && !press && !finish && (idle+=dt)>=4000) {
+      idle = 0
+      const s = visible(187.5)
+      if (s) animate(s.plate.el,[{translate:'0 0'},{translate:'0 -9px'},{translate:'0 0'}],360)
+    }
+    frame = requestAnimationFrame(tick)
+  }
+  frame = requestAnimationFrame(tick)
+  if (screen==='home') return
+
+  function point(e) {
+    const rect = scene.getBoundingClientRect()
+    return {x:(e.clientX-rect.left)/k,y:(e.clientY-rect.top)/k}
+  }
+  function cancel() {
+    if (!press) return
+    release(true)
+    const id = press.id
+    press = null
+    if (scene.hasPointerCapture(id)) scene.releasePointerCapture(id)
+  }
+  drag = {cancel}
+  scene.onpointerdown = e => {
+    if (press || e.button!==0 || finish) return
+    idle = 0
+    press = {id:e.pointerId,...point(e),retry:true}
+    scene.setPointerCapture(e.pointerId)
+    take()
+  }
+  function update(e) {
+    const p = point(e)
+    const step = Math.min(40,Math.hypot(p.x-press.x,p.y-press.y))
+    Object.assign(press,p)
+    if (!held) {
+      if (p.y>380 && step) {
+        press.retry = true
+        take()
+      }
+      return
+    }
+    press.distance += step
+    aim()
+    follow(0)
+    if (p.y<350 && step) {
+      release()
+      press.retry = false
+    }
+  }
+  scene.onpointermove = e => {
+    if (press?.id!==e.pointerId) return
+    if (e.pointerType==='mouse' && !(e.buttons&1)) return cancel()
+    update(e)
+  }
+  scene.onpointerup = e => {
+    if (press?.id!==e.pointerId) return
+    update(e)
+    release(press.y>410 && press.distance>=20)
+    cancel()
+  }
+  scene.onpointercancel = scene.onlostpointercapture = e => {
+    if (press?.id===e.pointerId) cancel()
+  }
+}
+window.onblur = () => {
+  drag?.cancel()
+  touches.clear()
+  pressed.clear()
+  silence()
+  stopGuide()
+}
+window.onpagehide = home
+document.onvisibilitychange = () => { if (document.hidden) home() }
+window.onresize = () => {
+  if (width !== innerWidth) {
+    if (state.state !== 'home') start()
+    else home()
+  }
+}
+// 手のひらが先に触れていても遊べるよう、操作役は「動いている指」にする。止まっている指からは、後から来た指へ交代する。
+// 動かしている最中は、別の指が触れても交代しない
+const touches = new Map()
+let player
+const resting = t => !t || performance.now()-t.moved >= 300
+addEventListener('pointerdown',e => {
+  if (e.button !== 0 || !e.isTrusted || e.target.closest?.('#home,#mute,#menu')) return
+  touches.set(e.pointerId,{x:e.clientX,y:e.clientY,moved:-Infinity})
+  if (!resting(touches.get(player))) return
+  if (touches.has(player) && player !== e.pointerId) drag?.cancel()
+  player = e.pointerId
+},true)
+addEventListener('pointermove',e => {
+  const t = touches.get(e.pointerId), mine = player === e.pointerId
+  // 手のひらは少しずれるので、交代には大きめの動きを求める
+  if (!t || Math.hypot(e.clientX-t.x,e.clientY-t.y) < (mine ? 8 : 24)) return
+  const {x,y} = t
+  Object.assign(t,{x:e.clientX,y:e.clientY,moved:performance.now()})
+  if (mine || state.state !== 'play' || !resting(touches.get(player))) return
+  drag?.cancel()
+  player = e.pointerId
+  e.target.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:e.pointerId,pointerType:e.pointerType,clientX:x,clientY:y,buttons:1}))
+},true)
+for (const type of ['pointerup','pointercancel']) addEventListener(type,e => touches.delete(e.pointerId),true)
+// 小さい子の押し方（指がずれる・少し外を押す・手のひらが触れている）でも効くよう、click に頼らず指を離した時に反応する。
+// 最初の画面はどこを押しても始まる
+const pressed = new Map()
+document.addEventListener('pointerdown',e => {
+  if (e.button !== 0) return
+  const button = e.target.closest?.('button,a')
+  if (button || state.state === 'home') pressed.set(e.pointerId,{button:button || document.querySelector('#start'),at:performance.now()})
+},true)
+document.addEventListener('pointerup',e => {
+  const {button,at} = pressed.get(e.pointerId) || {}
+  pressed.delete(e.pointerId)
+  // 戻る・消音は、短く押してその上で離した時だけ（手のひらが乗っていただけでは効かせない）
+  if (/^(home|mute|menu)$/.test(button?.id) && (performance.now()-at > 700 || !button.contains(document.elementFromPoint(e.clientX,e.clientY)))) return
+  // 押している間に画面が変わっていたら何もしない
+  if (button?.isConnected) {
+    handled = {button,at:performance.now()}
+    button.click()
+  }
+},true)
+document.addEventListener('pointercancel',e => pressed.delete(e.pointerId),true)
+// 上で反応した直後に届く click を二重に効かせない（画面が替わった時は、同じ場所に出た別のボタンにも）
+let handled
+document.addEventListener('click',e => {
+  if (e.isTrusted && handled && (!handled.button.isConnected || handled.button.contains(e.target)) && performance.now()-handled.at < 400) { e.stopPropagation(); e.preventDefault() }
+},true)
+home()
+</script>
+<script>
+new MutationObserver(() => {
+  const again = document.querySelector('#again')
+  if (!again || document.querySelector('#other')) return
+  const r = again.getBoundingClientRect(), m = document.querySelector('main').getBoundingClientRect(), w = (r.width-14)/2
+  const place = (el,x) => Object.assign(el.style,{left:x+'px',top:r.top-m.top+'px',width:w+'px',height:r.height+'px',bottom:'auto',right:'auto',translate:'none',transform:'none',margin:0,zIndex:5})
+  const other = document.querySelector('#menu').cloneNode(true)
+  other.id = 'other'
+  place(again,r.left-m.left)
+  place(other,r.left-m.left+w+14)
+  again.after(other)
+}).observe(document.querySelector('main'),{childList:true,subtree:true})
+</script>
+</body>
+</html>

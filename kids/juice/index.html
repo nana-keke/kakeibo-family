@@ -22,6 +22,11 @@ svg { display:block; width:100%; height:100%; pointer-events:none }
 .glass { transform-origin:bottom center }
 .glass > svg:first-child { position:absolute; inset:0 }
 .glass > :last-child { position:relative }
+/* 出番を待つ動物は、何もしなくても順番に跳ねる */
+.ko ~ .ko { --machi:.9s }
+.ko ~ .ko ~ .ko { --machi:1.8s }
+body:not([data-state=done]) .ko[data-has=false] { animation:pyon 2.8s ease-out var(--machi,0s) infinite }
+@keyframes pyon { 0%,32%,48%,62%,100% { transform:none } 40% { transform:translateY(-18px) } 55% { transform:translateY(-11px) } }
 body[data-state=play] #scene { cursor:pointer }
 html, body { overflow:hidden; touch-action:none; overscroll-behavior:none }
 body { padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }

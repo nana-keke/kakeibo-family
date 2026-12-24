@@ -22,6 +22,11 @@ svg { display:block; width:100%; height:100%; pointer-events:none }
 .fusen .missing { background:#ff85aa }
 #totte .missing { height:30px; border-radius:15px }
 #pump .missing { position:absolute; bottom:0; height:40%; background:#58c9c1; border-radius:16px }
+/* 出番を待つ動物は、何もしなくても順番に跳ねる */
+.ko ~ .ko { --machi:.9s }
+.ko ~ .ko ~ .ko { --machi:1.8s }
+body:not([data-state=done]) .ko[data-has=false] { animation:pyon 2.8s ease-out var(--machi,0s) infinite }
+@keyframes pyon { 0%,32%,48%,62%,100% { transform:none } 40% { transform:translateY(-18px) } 55% { transform:translateY(-11px) } }
 body[data-state=play] #scene { cursor:pointer }
 html, body { overflow:hidden; touch-action:none; overscroll-behavior:none }
 body { padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }
@@ -293,7 +298,8 @@ function balloon(kind) {
 }
 function own(i) {
   const p = L.ko[i]
-  return {x:Math.max(50,Math.min(325,p.x)),y:p.y-p.w*1.25-46,w:62}
+  // 風船は、ひもを握る手の真上
+  return {x:Math.max(60,p.x-p.w/2+L.te.x*p.w/120),y:p.y-p.w*1.25-42,w:54}
 }
 function hold(el,pos,b) {
   const z = Math.round(pos.y)
@@ -303,7 +309,7 @@ function hold(el,pos,b) {
   el.dataset.state = 'motsu'
   el.style.cssText = `left:${b.x-b.w/2}px;top:${by-b.w*L.fusen.ratio}px;width:${b.w}px;height:${b.w*L.fusen.ratio}px;z-index:${z+301}`
   const line = document.createElement('div')
-  line.style.cssText = 'inset:0;z-index:'+(z+150)
+  line.style.cssText = 'inset:0;z-index:'+(z+202)
   line.innerHTML = '<svg viewBox="0 0 375 667"><path stroke="#293953" stroke-width="2.5" fill="none"/></svg>'
   scene.append(line)
   const path = line.querySelector('path')
@@ -312,7 +318,7 @@ function hold(el,pos,b) {
     path.setAttribute('d',`M${b.x} ${by+dy-3}Q${b.x+8} ${(by+dy+hy)/2} ${hx} ${hy}`)
   }
   float(0)
-  return float
+  return Object.assign(float,{parts:[line,el]})
 }
 function home() {
   reset('home')
@@ -349,7 +355,7 @@ function start(ids=pick(ANIMALS)) {
   const range = L.totte.down-L.totte.up
   let depth = range, amount = 0, index = 0, current, press
   let phase, elapsed, clock = 0, previous = performance.now()
-  let floats = [], oldLayer, finalLayer, finalKids
+  let floats = [], oldLayer, finalLayer, finalKids, away
   let taps = 0, stroke, direction = 0
   sound('tap')
   sayGuide('風船をふくらませてね！')
@@ -460,7 +466,27 @@ function start(ids=pick(ANIMALS)) {
       oldLayer.remove()
       enter('done')
       done(finalKids)
+      later(3600,flyAway) // 「できたね！」を言い終わってから
     }
+  }
+  // 1匹が風船に引っぱられて、あせりながら画面の上へ飛んでいく
+  function flyAway() {
+    const i = Math.floor(Math.random()*ids.length), child = finalKids[i]
+    child.innerHTML = art(ids[i]+'_b')
+    child.dataset.away = true
+    if (reduced.matches) return
+    away = layer([child,...floats[i].parts])
+    away.style.zIndex = 3000
+    away.style.transformOrigin = L.goal[i].x+'px 300px'
+    enter('away')
+  }
+  function rising() {
+    const t = Math.min(1,elapsed/6500), sway = Math.sin(elapsed/420)*Math.min(1,elapsed/900)
+    const height = main.clientHeight/k-667+460
+    away.style.transform = `translate(${9*sway}px,${-height*t**1.6}px) rotate(${4*sway}deg)`
+    if (t < 1) return
+    away.remove()
+    enter('done')
   }
   function tick(now) {
     const dt = Math.min(50,Math.max(0,now-previous))
@@ -481,6 +507,7 @@ function start(ids=pick(ANIMALS)) {
     else if (phase === 'wait' && elapsed >= 350) nextBalloon()
     else if (phase === 'finish' && elapsed >= 900) finish()
     else if (phase === 'fade') fade()
+    else if (phase === 'away') rising()
     floats.forEach((float,i) => float(reduced.matches ? 0 : 4*Math.sin(clock/620+i*2)))
     frame = requestAnimationFrame(tick)
   }

@@ -140,36 +140,48 @@
       'M60 16C113 16 137 96 60 96C-17 96 7 16 60 16Z',
       pair(120,glint('M34 41q4-4 9-3',3,'#d76a86'))]
   };
-  function child(id,happy) {
+  const sweat = path('M20 51C19 58 8 60 11 67C15 74 26 69 20 51Z','#71ddff','#27678b',2.5)+
+    glint('M15 64l2-3',2,'white');
+  const flusteredEye = oval(40,54,10,10,'white',ink)+oval(41,54,5,5,ink)+
+    oval(42,52,1.7,1.7,'white')+path('M32 39Q36 33 44 34','none',ink,3.5);
+  const gasp = path('M-12 2C-12-4-8-8-3-5Q0-3 3-5C10-10 16 5 9 6Q5 7 2 5Q0 4-3 6C-8 8-12 6-12 2Z','#843952',ink,3.5)+
+    flat('M-9 3Q-5-2 2 2Q6 0 9 3Q7 5 2 3Q0 2-4 4Q-8 6-9 3','#ff9796');
+  function child(id,happy,floating=false) {
     const [fur,shirt,ears,head,details] = animals[id];
     const panda=id==='panda', sheep=id==='hitsuji', elephant=id==='zou', pig=id==='buta';
     const paw=panda?'#40506a':fur;
     const arm = path('M37 96C14 91 15 129 32 122Q41 117 37 96Z',paw);
     const hand = path('M40 105Q32 116 17 99C-3 96 3 69 19 75Q29 76 28 88L42 94Z',paw)+
       path('M11 90q3-5 9-2','none',ink,3);
-    const eyes = happy ? path('M33 58Q40 45 47 58','none',panda?'white':ink,5) :
+    const eyes = floating ? flusteredEye : happy ? path('M33 58Q40 45 47 58','none',panda?'white':ink,5) :
       (panda?oval(40,55,8,10,'white'):'')+eye(40,53,1.13);
     const mouth = elephant ?
       path('M51 66C49 97 76 109 87 86Q86 77 76 78Q67 88 69 66','#88c7f0')+
       glint('M58 74h5m-2 7h4',2.6,'#4883ba') :
       pig ? oval(60,68,17,11,'#ff8299',ink)+pair(120,oval(54,68,2.5,4,ink))+
-        path('M53 83Q60 89 67 83','none',ink,3) :
-      flat('M54 65Q60 62 66 65Q60 77 54 65',ink)+smile(60,74,happy?1:.76);
+        (floating?'':path('M53 83Q60 89 67 83','none',ink,3)) :
+      flat('M54 65Q60 62 66 65Q60 77 54 65',ink)+(floating?'':smile(60,74,happy?1:.76));
+    const wave = path('M82 97Q92 98 100 90C113 77 125 96 110 105Q99 113 83 113Z',paw)+
+      path('M103 80l5-6M111 83l5-3','none',ink,3);
+    const dangling = path('M37 121C35 130 27 143 40 146C52 149 53 135 54 125Z',paw)+
+      path('M66 124Q70 147 83 141C95 135 81 126 81 119Z',paw);
     return svg(120,150,
-      oval(60,143,49,6,'#73402540')+
+      (floating?'':oval(60,143,49,6,'#73402540'))+
       (id==='neko'?path('M81 121Q103 122 100 102C102 87 118 94 115 109Q111 137 81 135Z',fur):'')+
-      pair(120,oval(44,135,14,11,paw,ink))+
+      (floating?dangling:pair(120,oval(44,135,14,11,paw,ink)))+
       path('M36 88Q16 136 60 135Q104 136 84 88Z',shirt)+
       box(45,108,30,18,7,white,'none')+flower(60,116,.74,shirt)+
-      group('translate(120 0) scale(-1 1)',arm)+(happy?'':arm)+
+      (floating?wave:group('translate(120 0) scale(-1 1)',arm))+(happy?'':arm)+
       ears+path(head,sheep?white:fur)+details+
       pair(120,eyes+oval(sheep?37:31,68,7,4.5,pig?'#f46a83':'#ff907e'))+
-      mouth+(happy?hand:''),4.5);
+      mouth+(floating?pair(120,sweat)+(elephant?at(42,80,.72,gasp):
+        pig?at(60,87,.7,gasp):at(60,78,sheep ? .8 : 1,gasp)):'')+(happy?hand:''),4.5);
   }
   const kids = {};
   for (const id of Object.keys(animals)) {
     kids['fusen/'+id] = child(id,false);
     kids['fusen/'+id+'_a'] = child(id,true);
+    kids['fusen/'+id+'_b'] = child(id,true,true);
   }
   window.ART = Object.assign(window.ART || {}, {
     'fusen/bg': bg, 'fusen/pump': pump, 'fusen/totte': totte,

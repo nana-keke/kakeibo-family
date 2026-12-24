@@ -20,7 +20,12 @@ svg { display:block; width:100%; height:100%; pointer-events:none }
 .ko[data-has=true] .missing { background:#ffaec0 }
 #ice.invite { animation:invite 1.6s infinite }
 @keyframes invite { 0%,35%,100% { translate:0 0 } 17% { translate:0 -6px } }
-body[data-state=home] #scene, body[data-state=play] #scene { cursor:pointer }
+body[data-state=home] #scene, /* 出番を待つ動物は、何もしなくても順番に跳ねる */
+.ko ~ .ko { --machi:.9s }
+.ko ~ .ko ~ .ko { --machi:1.8s }
+body:not([data-state=done]) .ko[data-has=false] { animation:pyon 2.8s ease-out var(--machi,0s) infinite }
+@keyframes pyon { 0%,32%,48%,62%,100% { transform:none } 40% { transform:translateY(-18px) } 55% { transform:translateY(-11px) } }
+body[data-state=play] #scene { cursor:pointer }
 html, body { overflow:hidden; touch-action:none; overscroll-behavior:none }
 body { padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }
 main { position:relative; max-width:430px; margin:auto; overflow:hidden; background:#88dbff;
@@ -308,7 +313,7 @@ function customer(id,pos,z,order) {
   const el = put(id+(order ? '_a' : ''),pos,1.25,z)
   el.className = 'ko'
   Object.assign(el.dataset,{id,has:!!order})
-  if (order) serve(el,pos,order)
+  if (order) el.ice = serve(el,pos,order)
   return el
 }
 function serve(el,pos,order) {
@@ -316,7 +321,26 @@ function serve(el,pos,order) {
   el.dataset.has = true
   const item = cone(hand({x:pos.w/2,y:pos.w*1.25,w:pos.w}),1,el)
   order.colors.forEach(c => layer(item,c))
-  decorate(item,order.top)
+  item.topping = decorate(item,order.top)
+  return item
+}
+// 持っているアイスのクリームが地面へ落ちて、「あっ！」とおどろく
+function spill(el) {
+  const {ice} = el, cream = document.createElement('div')
+  cream.style.cssText = 'inset:0;transform-origin:50% 0'
+  cream.append(ice.cream,ice.topping)
+  ice.el.append(cream)
+  const s = ice.el.getBoundingClientRect().width/80/k
+  // コーンの口（手から上へコーンの高さ）から、足もとの地面まで
+  const down = (el.offsetHeight-(L.te.y/150*el.offsetHeight-100*s))/s-24
+  const landed = `translate(-14px,${down}px) rotate(-96deg) scaleX(.62)`
+  animate(cream,[{transform:'none'},{transform:'rotate(-16deg)',offset:.3,easing:'ease-in'},
+    {transform:`translate(-14px,${down}px) rotate(-96deg)`,offset:.82},{transform:landed}],1000)
+  cream.style.transform = landed
+  later(reduced.matches ? 0 : 320,() => {
+    el.firstElementChild.outerHTML = art(el.dataset.id+'_b')
+    el.dataset.away = true
+  })
 }
 function emptyCone() {
   const item = cone(C,650)
@@ -362,11 +386,13 @@ function done(ids,orders) {
       later(400,() => el.remove())
     }
   }
-  ids.forEach((id,i) => {
+  const kids = ids.map((id,i) => {
     const el = customer(id,L.goal[i],400,orders[i])
     animate(el,[{opacity:0},{opacity:1}],400)
     later(400+i*200,() => bounce(el))
+    return el
   })
+  later(3600,() => spill(pick(kids))) // 「できたね！」を言い終わってから
   scene.insertAdjacentHTML('beforeend',`<div class="good" role="img" aria-label="できたね">
       ${common('good')}${Array.from({length:12},(_,i) =>
         `<span class="confetti" style="--angle:${i*30}deg"></span>`).join('')}</div>`)

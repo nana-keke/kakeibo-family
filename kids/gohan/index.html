@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>どうぶつに ごはん</title>
+<style>
+* { box-sizing:border-box }
+body { -webkit-touch-callout:none; margin:0; color:#414946; background:#f8f7f2; font: bold 22px system-ui,sans-serif;
+  text-align:center; user-select:none; -webkit-user-select:none }
+button { font:inherit; color:inherit; background:#fffffff2; border:0; border-radius:24px;
+  box-shadow:0 3px 0 #35463d20; cursor:pointer; touch-action:none; padding:0 }
+button:active { background:#f1f1ec }
+svg { display:block; width:100%; height:100%; pointer-events:none }
+#mute { position:absolute; top:12px; right:12px; z-index:5;
+  width:52px; height:52px; border-radius:50%; padding:10px }
+#mute[aria-pressed=true] .waves, #mute[aria-pressed=false] .cross { display:none }
+
+.missing { display:block; width:100%; height:100%; border-radius:50%; background:#ff9662 }
+.animal { transform-origin:bottom center }
+.animal .missing { background:#ffe298; border:4px solid #293953 }
+.animal[data-face=a] .missing { background:#ffaec0 }
+.animal[data-face=mogu] .missing { background:#acf2ce }
+#dai .missing { background:#bf803e; border-radius:20px }
+body[data-state=play] #scene .animal, #scene #food { pointer-events:auto; cursor:pointer }
+html, body { overflow:hidden; touch-action:none; overscroll-behavior:none }
+body { padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }
+main { position:relative; max-width:430px; margin:auto; overflow:hidden; background:#88dbff;
+  height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) }
+#screen { position:absolute; inset:0 }
+#scene { position:absolute; left:50%; bottom:0; width:375px; height:667px; transform-origin:bottom center }
+#scene div { position:absolute; pointer-events:none }
+#scene svg { overflow:visible }
+#home { position:absolute; top:12px; left:12px; width:52px; height:52px; padding:11px; border-radius:50%; z-index:5 }
+
+#start, #again { position:absolute; left:50%; translate:-50% 0; height:84px }
+#start { background:#ffcc45; width:84px; border-radius:50%; padding:20px 16px 20px 22px }
+#again { background:white; padding:14px }
+.good { left:126.5px; top:434px; width:122px; height:122px; z-index:4000;
+  display:grid; grid-template:100% / 100%; place-items:center; animation:cheer .65s }
+@keyframes cheer { 0% { transform:scale(.6) } 55% { transform:scale(1.2) } }
+.confetti { position:absolute; inset:0; margin:auto; width:8px; height:14px; border-radius:2px;
+  background:#ef8079; rotate:var(--angle); transform:translateY(-42px);
+  animation:scatter 1.2s forwards }
+.confetti:nth-of-type(3n) { background:#55bfa5 }
+.confetti:nth-of-type(3n+1) { background:#efb539 }
+@keyframes scatter {
+  70% { opacity:1 }
+  to { transform:translateY(-135px) rotate(240deg); opacity:0 }
+}
+@media (prefers-reduced-motion:reduce) {
+  * { animation:none !important }
+  .confetti { display:none }
+}
+</style>
+<meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+#menu { display:none; position:absolute; top:12px; left:12px; z-index:5; width:52px; height:52px; padding:13px; border-radius:50%; background:#fffffff2; box-shadow:0 3px 0 #35463d20 }
+body[data-state=home] #menu { display:block }
+</style>
+<body data-state="home">
+<main>
+<a id="menu" href="../" aria-label="いちらんにもどる" draggable="false"><svg viewBox="0 0 24 24" fill="#414946">
+  <rect x="2" y="2" width="9" height="9" rx="2.5"/><rect x="13" y="2" width="9" height="9" rx="2.5"/><rect x="2" y="13" width="9" height="9" rx="2.5"/><rect x="13" y="13" width="9" height="9" rx="2.5"/></svg></a>
+<button id="mute" aria-label="しょうおん" aria-pressed="false">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M3 9H7L12 5V19L7 15H3Z"/>
+    <path class="waves" d="M16 9Q19 12 16 15M19 6Q25 12 19 18"/>
+    <path class="cross" d="M16 9L22 15M22 9L16 15"/>
+  </svg>
+</button>
+<div id="screen"></div>
+</main>
+<script src="common.js"></script>
+<script src="art.js"></script>
+<script src="layout.js"></script>
+<script>
+const ANIMALS = ['zou','kirin','lion','kaba','panda']
+const FOODS = ['ringo','banana','ninjin','suika','pan','sakana']
+const {slots, mouth, dai, food, next} = LAYOUT
+const main = document.querySelector('main')
+const board = document.querySelector('#screen')
+const state = document.body.dataset
+let drag, width, scene, k
+const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+const mute = document.querySelector('#mute')
+const tones = {tap:[420,540,.08], right:[640,1280,.22], fly:[460,1450,.15,.045], chew:[290,145,.09,.04]}
+const voices = new Map()
+let audio, muted = false
+function enableAudio() {
+  try {
+    audio ||= new AudioContext()
+    if (audio.state !== 'running') audio.resume().catch(()=>{})
+  } catch {}
+}
+document.addEventListener('pointerdown', enableAudio, true)
+document.addEventListener('pointerup', enableAudio, true)
+document.addEventListener('keydown', enableAudio, true)
+function silence() {
+  for (const voice of voices.values()) {
+    voice.disconnect?.()
+    voice.stop()
+  }
+  voices.clear()
+}
+// できたときのファンファーレ: [音の高さ, 始まり, 長さ, 音量]
+const FANFARE = [[[67,55],0,.12,.1], [[67,55],.15,.12,.1], [[67,55],.3,.12,.1],
+  [[72,60],.45,.2,.1], [[76,64],.68,.2,.1], [[60,67,72,76,79],.92,1,.075]]
+function fanfare(now) {
+  const out = audio.createGain()
+  out.connect(audio.destination)
+  voices.set('done',{disconnect:() => out.disconnect(), stop() {}})
+  for (const [midis,delay,length,volume] of FANFARE)
+    for (const midi of midis) for (const detune of [-6,6]) {
+      const at = now+delay, end = at+length
+      const voice = audio.createOscillator(), filter = audio.createBiquadFilter(), gain = audio.createGain()
+      voice.type = 'sawtooth'
+      voice.frequency.value = 440*2**((midi-69)/12)
+      voice.detune.value = detune
+      filter.type = 'lowpass'
+      filter.frequency.setValueAtTime(1280,at)
+      filter.frequency.linearRampToValueAtTime(3200,at+.06)
+      filter.frequency.linearRampToValueAtTime(1600,end)
+      gain.gain.setValueAtTime(.0001,at)
+      gain.gain.linearRampToValueAtTime(volume,at+.025)
+      gain.gain.setValueAtTime(volume*.8,at+length*.55)
+      gain.gain.exponentialRampToValueAtTime(.0001,end)
+      voice.connect(filter).connect(gain).connect(out)
+      voice.start(at)
+      voice.stop(end)
+    }
+}
+function sound(kind) {
+  if (!audio || muted || document.hidden) return
+  try {
+    const now = audio.currentTime
+    if (kind === 'done') return fanfare(now)
+    const [from,to,length,volume=.095] = tones[kind]
+    const gain = audio.createGain()
+    const voice = audio.createOscillator()
+    voice.frequency.setValueAtTime(from,now)
+    voice.frequency.exponentialRampToValueAtTime(to,now+length)
+    voice.connect(gain)
+    gain.gain.setValueAtTime(0,now)
+    gain.gain.linearRampToValueAtTime(volume,now+.012)
+    gain.gain.linearRampToValueAtTime(0,now+length)
+    gain.connect(audio.destination)
+    voices.get(kind)?.stop()
+    voices.set(kind,voice)
+    voice.onended = () => { if (voices.get(kind) === voice) voices.delete(kind) }
+    voice.start(now)
+    voice.stop(now+length)
+  } catch {}
+}
+function stopGuide() {
+  try { window.speechSynthesis?.cancel() } catch {}
+}
+function findVoice() {
+  try {
+    // iPhoneの一覧にはロボット風の声（Eloquence）も混ざるので後回しにし、高品質版があれば優先する
+    const rank = ({voiceURI,name}) => /eloquence|\b(Eddy|Flo|Grandma|Grandpa|Reed|Rocko|Sandy|Shelley)\b/i.test(voiceURI+' '+name) ? 0
+      : /enhanced|premium|拡張|プレミアム/i.test(voiceURI+' '+name) ? 2 : 1
+    return window.speechSynthesis?.getVoices().filter(v => /^ja(-|$)/i.test(v.lang) && v.localService === true)
+      .sort((a,b) => rank(b)-rank(a))[0]
+  } catch {}
+}
+findVoice() // 初回の操作前に音声一覧の読み込みを始める
+function sayGuide(text) {
+  if (muted || document.hidden) return
+  stopGuide()
+  const voice = findVoice()
+  if (!voice) return
+  try {
+    const utterance = new SpeechSynthesisUtterance(text)
+    utterance.lang = voice.lang
+    utterance.voice = voice
+    window.speechSynthesis.speak(utterance)
+  } catch {}
+}
+mute.onclick = () => {
+  muted = !muted
+  mute.setAttribute('aria-pressed',muted)
+  if (muted) {
+    silence()
+    stopGuide()
+  } else sound('tap')
+}
+
+function common(id) {
+  return window.ART?.['common/'+id] || '<span class="missing"></span>'
+}
+const timers = new Set()
+function later(ms,fn) {
+  const id = setTimeout(() => { timers.delete(id); fn() },ms)
+  timers.add(id)
+  return id
+}
+function animate(el,frames,ms,fill='none') {
+  if (!reduced.matches) el.animate(frames,{duration:ms,easing:'ease-out',fill})
+}
+function bounce(el) {
+  animate(el,[{transform:'none'},{transform:'translateY(-7px)'},{transform:'none'}],300)
+}
+let primary
+document.addEventListener('pointerdown',e => {
+  if (e.isPrimary && e.button === 0) primary = e.pointerId
+},true)
+document.addEventListener('click',e => {
+  if (e.pointerType && e.pointerId !== primary) e.stopPropagation()
+},true)
+document.oncontextmenu = e => e.preventDefault()
+function reset(screen) {
+  timers.forEach(id => clearTimeout(id))
+  timers.clear()
+  drag?.cancel()
+  drag = null
+  silence()
+  stopGuide()
+  state.state = screen
+  main.style.height = ''
+  width = innerWidth
+  if (screen === 'play') main.style.height = main.clientHeight+'px'
+  k = Math.max(main.clientWidth/375,main.clientHeight/667)
+  board.innerHTML = screen === 'home' ? '' : `<button id="home" aria-label="はじめにもどる">
+    <svg viewBox="0 0 24 24"><path d="M3 10L12 2L21 10V21H15V14H9V21H3Z" fill="none"
+      stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>`
+  if (screen !== 'home') board.firstChild.onclick = home
+  board.insertAdjacentHTML('beforeend','<div id="scene"></div>')
+  scene = board.lastChild
+  scene.style.transform = 'translateX(-50%) scale('+k+')'
+  put('bg',{x:187.5,y:667,w:375},667/375,0)
+  put('saku',{x:187.5,y:667,w:375},667/375,2000)
+}
+
+function art(id) {
+  return window.ART?.['gohan/'+id] || (id === 'bg' || id === 'saku' ? '' : '<span class="missing"></span>')
+}
+function put(id,{x,y,w},ratio,z) {
+  const el = document.createElement('div')
+  el.style.cssText = `left:${x-w/2}px;top:${y-w*ratio}px;width:${w}px;height:${w*ratio}px;z-index:${z}`
+  el.innerHTML = art(id)
+  scene.append(el)
+  return el
+}
+function pick(list,count) {
+  const pool = [...list]
+  return Array.from({length:count},() => pool.splice(Math.floor(Math.random()*pool.length),1)[0])
+}
+
+function round() {
+  return {ids:pick(ANIMALS,slots.length), menu:pick(FOODS,FOODS.length)}
+}
+function face(a,value) {
+  if (a.el.dataset.face === value) return
+  a.el.dataset.face = value
+  a.el.innerHTML = art(a.id+(value === 'wait' ? '' : '_'+value))
+}
+function dish(id,s,center=false) {
+  const el = put(id,s,1,center ? 2003 : 2002)
+  el.dataset.id = id
+  if (center) el.id = 'food'
+  else el.className = 'next'
+  return el
+}
+function arrange({ids,menu}) {
+  const animals = ids.map((id,i) => {
+    const s = slots[i], [mx,my] = mouth[id]
+    const el = put(id,s,1.3,Math.round(s.y))
+    el.className = 'animal'
+    Object.assign(el.dataset,{id,slot:i,ate:0,face:'wait'})
+    return {el,id,s,ate:0,incoming:0,chewing:false,
+      x:s.x+(mx-100)*s.w/200, y:s.y-(260-my)*s.w/200}
+  })
+  put('dai',dai,dai.ratio,2001).id = 'dai'
+  const sides = next.map((s,i) => dish(menu[i+1],s))
+  return {animals,sides}
+}
+function home() {
+  reset('home')
+  const game = round()
+  arrange(game)
+  board.insertAdjacentHTML('beforeend',`<button id="start" aria-label="はじめる">
+    <svg viewBox="0 0 56 56"><path d="M12 7L48 28L12 49Z" fill="#293953" stroke="#293953" stroke-width="7" stroke-linejoin="round"/></svg></button>`)
+  const button = board.querySelector('#start')
+  button.style.top = main.clientHeight-(667-433)*k+'px'
+  button.onclick = () => start(game)
+}
+function done(animals) {
+  state.state = 'done'
+  scene.querySelector('#dai').remove()
+  animals.forEach(({el},i) => later(200+i*250,() => bounce(el)))
+  scene.insertAdjacentHTML('beforeend',`<div class="good" role="img" aria-label="できたね">
+      ${common('good')}${Array.from({length:12},(_,i) =>
+        `<span class="confetti" style="--angle:${i*30}deg"></span>`).join('')}</div>`)
+  board.insertAdjacentHTML('beforeend',`<button id="again" aria-label="もういっかい">
+      <svg viewBox="0 0 56 56" fill="none" stroke="#293953" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M44 17A20 20 0 1 0 47 35M44 5V18H31"/></svg></button>`)
+  const again = board.querySelector('#again')
+  again.style.width = 270*k+'px'
+  again.style.top = (main.clientHeight-(667-564)*k)+'px'
+  again.onclick = () => start()
+  sound('done')
+  later(1800,() => sayGuide('できたね！')) // ファンファーレの後に言う
+}
+
+
+const cx = food.x, cy = food.y-food.w/2
+function move(x,y,scale=1,angle=0) {
+  return {transform:`translate(${x}px,${y}px) rotate(${angle}deg) scale(${scale})`}
+}
+function start(game=round()) {
+  reset('play')
+  const {animals,sides} = arrange(game)
+  const front = [...animals].sort((a,b) => b.s.y-a.s.y)
+  const menu = game.menu
+  let index = 0, eaten = 0, aim = null, press = null
+  let current = dish(menu[0],food,true)
+  animate(current,[move(0,0,.3),move(0,-6,1.12),move(0,0)],300)
+  sound('tap')
+  sayGuide('ごはんをあげてね！')
+
+  function refill() {
+    if (++index >= menu.length) return
+    const side = (index-1)%next.length, s = next[side]
+    current = sides[side]
+    current.className = ''
+    current.id = 'food'
+    const dx = s.x-cx, dy = s.y-s.w/2-cy
+    Object.assign(current.style,{left:cx-food.w/2+'px',top:cy-food.w/2+'px',
+      width:food.w+'px',height:food.w+'px',zIndex:2003})
+    animate(current,[move(dx,dy,s.w/food.w),move(dx/2,dy/2-14,.8),move(0,0)],300)
+    const id = menu[index+next.length]
+    if (id) {
+      sides[side] = dish(id,s)
+      animate(sides[side],[{opacity:0},{opacity:1}],300)
+    }
+  }
+  function available(a) {
+    return a.ate+a.incoming < 2
+  }
+  function refresh() {
+    for (const a of animals) {
+      face(a,a.incoming || a === aim ? 'a' : a.chewing || a.ate === 2 ? 'mogu' : 'wait')
+    }
+  }
+  function target(dx,dy) {
+    if (dy >= 0) return null
+    let best = null, score = -Infinity
+    for (const a of animals) {
+      if (!available(a)) continue
+      const x = a.x-cx, y = a.y-cy
+      // 指の移動距離は全候補で共通なので、口へのベクトルだけ単位長にする。
+      const dot = (dx*x+dy*y)/Math.hypot(x,y)
+      if (dot > score) { best = a; score = dot }
+    }
+    return best
+  }
+  function arrive(a,el) {
+    el.remove()
+    a.incoming--
+    a.el.dataset.ate = ++a.ate
+    a.chewing = true
+    eaten++
+    sound('right')
+    for (const delay of [160,420,680]) later(delay,() => sound('chew'))
+    refresh()
+    const count = a.ate
+    animate(a.el,[1,.95,1.03,.95,1.03,.95,1].map(h => ({transform:`scaleY(${h})`})),900)
+    later(900,() => {
+      if (count !== a.ate) return
+      a.chewing = false
+      refresh()
+    })
+    if (eaten === menu.length) later(1400,() => done(animals))
+  }
+  function launch(a,dx=0,dy=0,scale=1) {
+    const el = current
+    current = null
+    el.getAnimations().forEach(anim => anim.cancel())
+    el.removeAttribute('id')
+    el.className = 'flying'
+    a.incoming++
+    refresh()
+    sound('fly')
+    const path = Array.from({length:21},(_,i) => {
+      const t = i/20
+      return move(dx+(a.x-cx-dx)*t,dy+(a.y-cy-dy)*t-136*t*(1-t),
+        scale+(.45-scale)*t, (a.x < cx ? -1 : 1)*t*360)
+    })
+    if (reduced.matches) el.hidden = true
+    else animate(el,path,550,'forwards')
+    later(250,refill)
+    later(550,() => arrive(a,el))
+  }
+
+  function point(e) {
+    const rect = scene.getBoundingClientRect()
+    return {x:(e.clientX-rect.left)/k,y:(e.clientY-rect.top)/k}
+  }
+  function hit(x,y) {
+    return front.find(({s}) => Math.abs(x-s.x) <= s.w/2 && y <= s.y && y >= s.y-s.w*1.3)
+  }
+  function release() {
+    const id = press.id
+    press = aim = null
+    if (scene.hasPointerCapture(id)) scene.releasePointerCapture(id)
+  }
+  function restore(dx,dy,hop=false) {
+    current.style.transform = ''
+    animate(current,[move(dx,dy,1.1),move(dx*.3,dy*.3-(hop ? 18 : 4)),move(0,0)],280)
+    refresh()
+  }
+  function cancel() {
+    if (!press) return
+    const {animal,dx,dy} = press
+    release()
+    if (!animal) restore(dx,dy)
+  }
+  drag = {cancel}
+  scene.onpointerdown = e => {
+    if (!current || press || !e.isPrimary || e.button !== 0) return
+    const {x,y} = point(e)
+    const animal = hit(x,y)
+    let ox = 0, oy = 0
+    if (!animal) {
+      if (Math.hypot(x-cx,y-cy) > 60 && !current.contains(e.target)) return
+      // 小皿から移動中につかんでも、指との距離を保つ。
+      const r = current.getBoundingClientRect(), base = scene.getBoundingClientRect()
+      ox = (r.left+r.width/2-base.left)/k-cx
+      oy = (r.top+r.height/2-base.top)/k-cy
+      current.getAnimations().forEach(anim => anim.cancel())
+      current.style.transform = move(ox,oy,1.1).transform
+    }
+    press = {id:e.pointerId,x,y,animal,ox,oy,dx:ox,dy:oy}
+    scene.setPointerCapture(e.pointerId)
+  }
+  scene.onpointermove = e => {
+    if (press?.id !== e.pointerId) return
+    if (e.pointerType === 'mouse' && !(e.buttons & 1)) return cancel()
+    if (press.animal) return
+    const {x,y} = point(e)
+    press.dx = press.ox+x-press.x
+    press.dy = press.oy+y-press.y
+    current.style.transform = move(press.dx,press.dy,1.1).transform
+    aim = target(x-press.x,y-press.y)
+    refresh()
+  }
+  scene.onpointerup = e => {
+    if (press?.id !== e.pointerId) return
+    if (e.button !== 0) return cancel()
+    const {x,y} = point(e)
+    const {animal,ox,oy} = press, dx = x-press.x, dy = y-press.y
+    release()
+    if (animal) {
+      if (hit(x,y) !== animal) return
+      if (available(animal)) launch(animal)
+      else bounce(animal.el)
+      return
+    }
+    const to = dy <= -24 && target(dx,dy)
+    if (to) launch(to,ox+dx,oy+dy,1.1)
+    else restore(ox+dx,oy+dy,Math.hypot(dx,dy) < 5)
+  }
+  scene.onpointercancel = scene.onlostpointercapture = e => {
+    if (press?.id === e.pointerId) cancel()
+  }
+}
+window.onblur = () => drag?.cancel()
+window.onpagehide = home
+document.onvisibilitychange = () => { if (document.hidden) home() }
+window.onresize = () => {
+  if (width !== innerWidth) {
+    if (state.state !== 'home') start()
+    else home()
+  }
+}
+home()
+</script>
+</body>
+</html>

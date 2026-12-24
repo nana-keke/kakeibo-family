@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>ヒーローの そらをとぶ</title>
+<style>
+* { box-sizing:border-box }
+body { -webkit-touch-callout:none; margin:0; color:#414946; background:#f8f7f2; font: bold 22px system-ui,sans-serif;
+  text-align:center; user-select:none; -webkit-user-select:none }
+button { font:inherit; color:inherit; background:#fffffff2; border:0; border-radius:24px;
+  box-shadow:0 3px 0 #35463d20; cursor:pointer; touch-action:none; padding:0 }
+button:active { background:#f1f1ec }
+svg { display:block; width:100%; height:100%; pointer-events:none }
+#mute { position:absolute; top:12px; right:12px; z-index:5;
+  width:52px; height:52px; border-radius:50%; padding:10px }
+#mute[aria-pressed=true] .waves, #mute[aria-pressed=false] .cross { display:none }
+
+.missing { display:block; width:100%; height:100%; border-radius:50%; background:#ff9662 }
+.kid .missing { background:#ffdf45; border:3px solid #293953 }
+.kid[data-state=home] .missing, .kid[data-state=carry] .missing { background:#8ee5ac }
+#hero .missing { background:#ff626a; border:3px solid #293953 }
+body[data-state=play] .kid[data-state=sos] { transform-origin:bottom center; animation:sway 1.4s ease-in-out infinite alternate }
+.kid[data-spot="1"] { animation-delay:-.5s !important }
+.kid[data-spot="2"] { animation-delay:-1s !important }
+@keyframes sway { from { transform:rotate(-4deg) } to { transform:rotate(4deg) } }
+body[data-state=play] #scene { cursor:pointer }
+html, body { overflow:hidden; touch-action:none; overscroll-behavior:none }
+body { padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }
+main { position:relative; max-width:430px; margin:auto; overflow:hidden; background:#88dbff;
+  height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) }
+#screen { position:absolute; inset:0 }
+#scene { position:absolute; left:50%; bottom:0; width:375px; height:667px; transform-origin:bottom center }
+#scene div { position:absolute; pointer-events:none }
+#scene svg { overflow:visible }
+#home { position:absolute; top:12px; left:12px; width:52px; height:52px; padding:11px; border-radius:50%; z-index:5 }
+
+#start, #again { position:absolute; left:50%; translate:-50% 0; height:84px }
+#start { background:#ffcc45; width:84px; border-radius:50%; padding:20px 16px 20px 22px }
+#again { background:white; padding:14px }
+.good { left:126.5px; top:434px; width:122px; height:122px; z-index:4000;
+  display:grid; grid-template:100% / 100%; place-items:center; animation:cheer .65s }
+@keyframes cheer { 0% { transform:scale(.6) } 55% { transform:scale(1.2) } }
+.confetti { position:absolute; inset:0; margin:auto; width:8px; height:14px; border-radius:2px;
+  background:#ef8079; rotate:var(--angle); transform:translateY(-42px);
+  animation:scatter 1.2s forwards }
+.confetti:nth-of-type(3n) { background:#55bfa5 }
+.confetti:nth-of-type(3n+1) { background:#efb539 }
+@keyframes scatter {
+  70% { opacity:1 }
+  to { transform:translateY(-135px) rotate(240deg); opacity:0 }
+}
+@media (prefers-reduced-motion:reduce) {
+  * { animation:none !important }
+  .confetti { display:none }
+}
+</style>
+<meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+#menu { display:none; position:absolute; top:12px; left:12px; z-index:5; width:52px; height:52px; padding:13px; border-radius:50%; background:#fffffff2; box-shadow:0 3px 0 #35463d20 }
+body[data-state=home] #menu { display:block }
+</style>
+<body data-state="home">
+<main>
+<a id="menu" href="../" aria-label="いちらんにもどる" draggable="false"><svg viewBox="0 0 24 24" fill="#414946">
+  <rect x="2" y="2" width="9" height="9" rx="2.5"/><rect x="13" y="2" width="9" height="9" rx="2.5"/><rect x="2" y="13" width="9" height="9" rx="2.5"/><rect x="13" y="13" width="9" height="9" rx="2.5"/></svg></a>
+<button id="mute" aria-label="しょうおん" aria-pressed="false">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M3 9H7L12 5V19L7 15H3Z"/>
+    <path class="waves" d="M16 9Q19 12 16 15M19 6Q25 12 19 18"/>
+    <path class="cross" d="M16 9L22 15M22 9L16 15"/>
+  </svg>
+</button>
+<div id="screen"></div>
+</main>
+<script src="common.js"></script>
+<script src="art.js"></script>
+<script src="layout.js"></script>
+<script>
+const HEROES = ['aka','ao','midori']
+const KIDS = ['neko','inu','usagi','hiyoko']
+const {spots,niwa,ie,hero:stand,tobu} = LAYOUT
+const main = document.querySelector('main')
+const board = document.querySelector('#screen')
+const state = document.body.dataset
+let drag, width, scene, k
+const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+const mute = document.querySelector('#mute')
+const tones = {tap:[420,540,.08], right:[640,1280,.22], land:[420,260,.16,.05]}
+const voices = new Map()
+let audio, muted = false, away = false
+function enableAudio() {
+  try {
+    audio ||= new AudioContext()
+    if (audio.state !== 'running') audio.resume().catch(()=>{})
+  } catch {}
+}
+document.addEventListener('pointerdown', enableAudio, true)
+document.addEventListener('pointerup', enableAudio, true)
+document.addEventListener('keydown', enableAudio, true)
+function silence() {
+  for (const voice of voices.values()) {
+    voice.disconnect?.()
+    voice.stop()
+  }
+  voices.clear()
+}
+// できたときのファンファーレ: [音の高さ, 始まり, 長さ, 音量]
+const FANFARE = [[[67,55],0,.12,.1], [[67,55],.15,.12,.1], [[67,55],.3,.12,.1],
+  [[72,60],.45,.2,.1], [[76,64],.68,.2,.1], [[60,67,72,76,79],.92,1,.075]]
+function fanfare(now) {
+  const out = audio.createGain()
+  out.connect(audio.destination)
+  voices.set('done',{disconnect:() => out.disconnect(), stop() {}})
+  for (const [midis,delay,length,volume] of FANFARE)
+    for (const midi of midis) for (const detune of [-6,6]) {
+      const at = now+delay, end = at+length
+      const voice = audio.createOscillator(), filter = audio.createBiquadFilter(), gain = audio.createGain()
+      voice.type = 'sawtooth'
+      voice.frequency.value = 440*2**((midi-69)/12)
+      voice.detune.value = detune
+      filter.type = 'lowpass'
+      filter.frequency.setValueAtTime(1280,at)
+      filter.frequency.linearRampToValueAtTime(3200,at+.06)
+      filter.frequency.linearRampToValueAtTime(1600,end)
+      gain.gain.setValueAtTime(.0001,at)
+      gain.gain.linearRampToValueAtTime(volume,at+.025)
+      gain.gain.setValueAtTime(volume*.8,at+length*.55)
+      gain.gain.exponentialRampToValueAtTime(.0001,end)
+      voice.connect(filter).connect(gain).connect(out)
+      voice.start(at)
+      voice.stop(end)
+    }
+}
+function sound(kind) {
+  if (!audio || muted || away || document.hidden) return
+  try {
+    const now = audio.currentTime
+    if (kind === 'done') return fanfare(now)
+    const [from,to,length,volume=.095] = tones[kind]
+    const gain = audio.createGain()
+    const voice = audio.createOscillator()
+    voice.frequency.setValueAtTime(from,now)
+    voice.frequency.exponentialRampToValueAtTime(to,now+length)
+    voice.connect(gain)
+    gain.gain.setValueAtTime(0,now)
+    gain.gain.linearRampToValueAtTime(volume,now+.012)
+    gain.gain.linearRampToValueAtTime(0,now+length)
+    gain.connect(audio.destination)
+    voices.get(kind)?.stop()
+    voices.set(kind,voice)
+    voice.onended = () => { if (voices.get(kind) === voice) voices.delete(kind) }
+    voice.start(now)
+    voice.stop(now+length)
+  } catch {}
+}
+function stopGuide() {
+  try { window.speechSynthesis?.cancel() } catch {}
+}
+function findVoice() {
+  try {
+    // iPhoneの一覧にはロボット風の声（Eloquence）も混ざるので後回しにし、高品質版があれば優先する
+    const rank = ({voiceURI,name}) => /eloquence|\b(Eddy|Flo|Grandma|Grandpa|Reed|Rocko|Sandy|Shelley)\b/i.test(voiceURI+' '+name) ? 0
+      : /enhanced|premium|拡張|プレミアム/i.test(voiceURI+' '+name) ? 2 : 1
+    return window.speechSynthesis?.getVoices().filter(v => /^ja(-|$)/i.test(v.lang) && v.localService === true)
+      .sort((a,b) => rank(b)-rank(a))[0]
+  } catch {}
+}
+findVoice() // 初回の操作前に音声一覧の読み込みを始める
+function sayGuide(text) {
+  if (muted || away || document.hidden) return
+  stopGuide()
+  const voice = findVoice()
+  if (!voice) return
+  try {
+    const utterance = new SpeechSynthesisUtterance(text)
+    utterance.lang = voice.lang
+    utterance.voice = voice
+    window.speechSynthesis.speak(utterance)
+  } catch {}
+}
+mute.onclick = () => {
+  muted = !muted
+  mute.setAttribute('aria-pressed',muted)
+  if (muted) {
+    silence()
+    stopGuide()
+  } else sound('tap')
+}
+
+function common(id) {
+  return window.ART?.['common/'+id] || '<span class="missing"></span>'
+}
+const timers = new Set()
+function later(ms,fn) {
+  const id = setTimeout(() => { timers.delete(id); fn() },ms)
+  timers.add(id)
+  return id
+}
+function animate(el,frames,ms,fill='none') {
+  if (!reduced.matches) el.animate(frames,{duration:ms,easing:'ease-out',fill})
+}
+function bounce(el) {
+  animate(el,[{transform:'none'},{transform:'translateY(-7px)'},{transform:'none'}],300)
+}
+let primary
+document.addEventListener('pointerdown',e => {
+  if (e.isPrimary && e.button === 0) primary = e.pointerId
+},true)
+document.addEventListener('click',e => {
+  if (e.pointerType && e.pointerId !== primary) e.stopPropagation()
+},true)
+document.oncontextmenu = e => e.preventDefault()
+function reset(screen) {
+  timers.forEach(id => clearTimeout(id))
+  timers.clear()
+  drag?.stop()
+  drag = null
+  silence()
+  stopGuide()
+  state.state = screen
+  main.style.height = ''
+  width = innerWidth
+  if (screen === 'play') main.style.height = main.clientHeight+'px'
+  k = Math.max(main.clientWidth/375,main.clientHeight/667)
+  board.innerHTML = screen === 'home' ? '' : `<button id="home" aria-label="はじめにもどる">
+    <svg viewBox="0 0 24 24"><path d="M3 10L12 2L21 10V21H15V14H9V21H3Z" fill="none"
+      stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>`
+  if (screen !== 'home') board.firstChild.onclick = home
+  board.insertAdjacentHTML('beforeend','<div id="scene"></div>')
+  scene = board.lastChild
+  scene.style.transform = 'translateX(-50%) scale('+k+')'
+  put('bg',{x:187.5,y:667,w:375},667/375,0)
+}
+
+function art(id) {
+  return window.ART?.['hero/'+id] || (id === 'bg' ? '' : '<span class="missing"></span>')
+}
+function put(id,{x,y,w},ratio,z) {
+  const el = document.createElement('div')
+  el.style.cssText = `left:${x-w/2}px;top:${y-w*ratio}px;width:${w}px;height:${w*ratio}px;z-index:${z}`
+  el.innerHTML = art(id)
+  scene.append(el)
+  return el
+}
+function cast(previous) {
+  const choices = HEROES.filter(id => id !== previous)
+  const who = choices[Math.floor(Math.random()*choices.length)] ?? HEROES[0]
+  const pool = [...KIDS]
+  const ids = spots.map(() => pool.splice(Math.floor(Math.random()*pool.length),1)[0])
+  return {who,ids}
+}
+function place(el,x,y,w,ratio) {
+  Object.assign(el.style,{left:x-w/2+'px',top:y-w*ratio/2+'px',width:w+'px',height:w*ratio+'px'})
+}
+function arrange({who,ids}) {
+  put('ie',ie,ie.ratio,400)
+  const kids = spots.map(({x,y,w},spot) => {
+    const id = ids[spot]
+    const el = put(id,spots[spot],1.1,500)
+    el.className = 'kid'
+    Object.assign(el.dataset,{id,spot,state:'sos'})
+    return {el,id,x,y:y-w*.55,w}
+  })
+  const hero = put(who,stand,stand.ratio,2000)
+  hero.id = 'hero'
+  Object.assign(hero.dataset,{id:who,pose:'tatsu'})
+  return {hero,kids}
+}
+function home() {
+  reset('home')
+  const team = cast()
+  arrange(team)
+  board.insertAdjacentHTML('beforeend',`<button id="start" aria-label="はじめる">
+    <svg viewBox="0 0 56 56"><path d="M12 7L48 28L12 49Z" fill="#293953" stroke="#293953" stroke-width="7" stroke-linejoin="round"/></svg></button>`)
+  const button = board.querySelector('#start')
+  button.style.top = main.clientHeight-(667-475)*k-42+'px'
+  button.onclick = () => start(team)
+}
+function done(who,kids) {
+  drag.stop()
+  drag = null
+  scene.onpointerdown = scene.onpointermove = scene.onpointerup = null
+  scene.onpointercancel = scene.onlostpointercapture = null
+  state.state = 'done'
+  kids.slice().sort((a,b) => a.seat-b.seat)
+    .forEach(({el},i) => later(i*180,() => bounce(el)))
+  scene.insertAdjacentHTML('beforeend',`<div class="good" role="img" aria-label="できたね">
+      ${common('good')}${Array.from({length:12},(_,i) =>
+        `<span class="confetti" style="--angle:${i*30}deg"></span>`).join('')}</div>`)
+  board.insertAdjacentHTML('beforeend',`<button id="again" aria-label="もういっかい">
+      <svg viewBox="0 0 56 56" fill="none" stroke="#293953" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M44 17A20 20 0 1 0 47 35M44 5V18H31"/></svg></button>`)
+  const again = board.querySelector('#again')
+  again.style.width = 270*k+'px'
+  again.style.top = (main.clientHeight-(667-564)*k)+'px'
+  again.onclick = () => start(cast(who))
+  sound('done')
+  later(1800,() => sayGuide('できたね！')) // ファンファーレの後に言う
+}
+
+
+const mix = (a,b,t) => a+(b-a)*t
+const clamp = (x,min,max) => Math.max(min,Math.min(max,x))
+function start(team=cast()) {
+  reset('play')
+  const {who} = team
+  const {hero,kids} = arrange(team)
+  sound('tap')
+  sayGuide('みんなを助けてね！')
+
+  let x = stand.x, y = stand.y-stand.w*stand.ratio/2
+  let tx = x, ty = y, direction = 1, press = null
+  let held = null, assigned = 0, landed = 0, finale = null
+  let frame, last = performance.now(), elapsed = 0
+
+  function aim(e) {
+    const rect = scene.getBoundingClientRect()
+    tx = clamp((e.clientX-rect.left)/k,30,345)
+    ty = clamp((e.clientY-rect.top)/k-88,60,600)
+  }
+  function cancel(keepTarget=false) {
+    const id = press
+    press = null
+    if (id !== null && !keepTarget) {
+      tx = x
+      ty = y
+    }
+    if (id !== null && scene.hasPointerCapture(id)) scene.releasePointerCapture(id)
+  }
+  drag = {cancel,stop() { cancel(); cancelAnimationFrame(frame) }}
+  scene.onpointerdown = e => {
+    if (finale || press !== null || !e.isPrimary || e.button !== 0) return
+    press = e.pointerId
+    scene.setPointerCapture(press)
+    aim(e)
+    if (hero.dataset.pose === 'tatsu') {
+      hero.dataset.pose = 'tobu'
+      hero.innerHTML = art(who+'_tobu')
+      hero.style.zIndex = 3000
+      place(hero,x,y,tobu.w,stand.ratio)
+    }
+  }
+  scene.onpointermove = e => {
+    if (press !== e.pointerId) return
+    if (e.pointerType === 'mouse' && !(e.buttons & 1)) return cancel()
+    aim(e)
+  }
+  scene.onpointerup = scene.onpointercancel = scene.onlostpointercapture = e => {
+    if (press !== e.pointerId) return
+    if (e.type === 'pointerup') aim(e)
+    cancel(e.type === 'pointerup')
+  }
+
+  function follow(dt) {
+    const dx = tx-x, dy = ty-y, distance = Math.hypot(dx,dy)
+    const step = Math.min(40,.9*dt,distance<.1 ? distance : distance*(1-Math.exp(-dt/90)))
+    if (Math.abs(dx)>6) direction = Math.sign(dx)
+    if (distance) {
+      x += dx*step/distance
+      y += dy*step/distance
+    }
+    const float = press === null && !reduced.matches ? 3*Math.sin(elapsed/300)*Math.max(0,1-distance/15) : 0
+    const cy = clamp(y+float,60,600)
+    hero.style.transform = 'scaleX('+direction+')'
+    place(hero,x,cy,tobu.w,stand.ratio)
+    if (!held) {
+      held = kids.find(kid => kid.el.dataset.state === 'sos' && Math.hypot(x-kid.x,cy-kid.y)<=55)
+      if (!held) return
+      held.el.dataset.state = 'carry'
+      held.el.style.zIndex = 2999
+      held.el.innerHTML = art(held.id+'_a')
+      held.since = elapsed
+      sound('right')
+    }
+    const t = reduced.matches ? 1 : Math.min(1,(elapsed-held.since)/160)
+    const cx = mix(held.x,x+4,t), hy = mix(held.y,cy+34,t), w = held.w*(1-.2*t)
+    place(held.el,cx,hy,w,1.1)
+    if (cy>=300 && x>=40 && x<=335) {
+      held.seat = assigned++
+      held.jump = {cx,hy,w,start:elapsed,to:niwa[held.seat]}
+      held = null
+    }
+  }
+
+  function land(kid) {
+    const {cx,hy,w,start,to} = kid.jump
+    const t = reduced.matches ? 1 : Math.min(1,(elapsed-start)/500)
+    place(kid.el,mix(cx,to.x,t),mix(hy,to.y-to.w*.55,t)-144*t*(1-t),mix(w,to.w,t),1.1)
+    if (t<1) return
+    kid.jump = null
+    kid.el.dataset.state = 'home'
+    kid.el.style.zIndex = Math.round(to.y)
+    sound('land')
+    if (++landed === kids.length) {
+      cancel()
+      finale = {start:elapsed,x,y}
+    }
+  }
+
+  function celebrate() {
+    const time = elapsed-finale.start-700
+    if (time<0) return
+    const peak = spots[2], w = tobu.w*1.1
+    const endY = peak.y+3-w*stand.ratio/2
+    const t = reduced.matches ? 1 : Math.min(1,time/700)
+    const u = t*t*(3-2*t)
+    if (Math.abs(peak.x-finale.x)>6) hero.style.transform = 'scaleX('+Math.sign(peak.x-finale.x)+')'
+    place(hero,mix(finale.x,peak.x,u),mix(finale.y,endY,u),mix(tobu.w,w,u),stand.ratio)
+    if (t<1) return
+    hero.style.transform = ''
+    hero.dataset.pose = 'yatta'
+    hero.innerHTML = art(who+'_yatta')
+    done(who,kids)
+  }
+  function tick(now) {
+    const dt = clamp(now-last,0,50)
+    last = now
+    elapsed += dt
+    if (finale) celebrate()
+    else {
+      if (hero.dataset.pose === 'tobu') follow(dt)
+      for (const kid of kids) if (kid.jump) land(kid)
+    }
+    if (state.state === 'play') frame = requestAnimationFrame(tick)
+  }
+  frame = requestAnimationFrame(tick)
+}
+window.onblur = () => { away = true; drag?.cancel(); silence(); stopGuide() }
+window.onfocus = () => { away = false }
+window.onpagehide = home
+document.onvisibilitychange = () => { if (document.hidden) home() }
+window.onresize = () => {
+  if (width !== innerWidth) {
+    if (state.state !== 'home') start()
+    else home()
+  }
+}
+home()
+</script>
+</body>
+</html>

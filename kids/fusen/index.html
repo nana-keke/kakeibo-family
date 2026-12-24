@@ -95,7 +95,7 @@ const state = document.body.dataset
 let drag, width, scene, k
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const mute = document.querySelector('#mute')
-const tones = {tap:[420,540,.08], right:[540,830,.28], pon:[660,320,.16,.07]}
+const tones = {tap:[420,540,.08], right:[540,830,.28], pon:[660,320,.16,.07], away:[330,1320,1.5,.07]}
 const voices = new Map()
 let audio, muted = false
 function enableAudio() {
@@ -479,6 +479,7 @@ function start(ids=pick(ANIMALS)) {
     away.style.zIndex = 3000
     away.style.transformOrigin = L.goal[i].x+'px 300px'
     enter('away')
+    sound('away')
   }
   function rising() {
     const t = Math.min(1,elapsed/6500), sway = Math.sin(elapsed/420)*Math.min(1,elapsed/900)

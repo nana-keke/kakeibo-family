@@ -96,7 +96,7 @@ const state = document.body.dataset
 let drag, width, scene, k
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const mute = document.querySelector('#mute')
-const tones = {tap:[420,540,.08], right:[590,1050,.16,.065]}
+const tones = {tap:[420,540,.08], right:[590,1050,.16,.065], ochiru:[1150,380,.5,.06], pota:[520,150,.18,.13]}
 const voices = new Map()
 let audio, muted = false
 function enableAudio() {
@@ -337,6 +337,8 @@ function spill(el) {
   animate(cream,[{transform:'none'},{transform:'rotate(-16deg)',offset:.3,easing:'ease-in'},
     {transform:`translate(-14px,${down}px) rotate(-96deg)`,offset:.82},{transform:landed}],1000)
   cream.style.transform = landed
+  if (!reduced.matches) later(300,() => sound('ochiru'))
+  later(reduced.matches ? 0 : 820,() => sound('pota')) // 地面に着いた瞬間
   later(reduced.matches ? 0 : 320,() => {
     el.firstElementChild.outerHTML = art(el.dataset.id+'_b')
     el.dataset.away = true

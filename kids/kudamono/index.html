@@ -66,11 +66,13 @@ main { position:relative; max-width:430px; margin:auto; overflow:hidden; backgro
 body:not([data-state=home]) #menu { display:none }
 #other { position:absolute; padding:8px; border-radius:24px; justify-content:center; grid-template-columns:auto auto; grid-template-rows:1fr 1fr }
 #other img { width:auto; aspect-ratio:1 }
+#next { position:absolute; display:block; padding:6px; border-radius:24px }
+#next svg { position:absolute; right:-6px; bottom:-6px; width:44px; height:44px; pointer-events:none }
 </style>
 <script src="../memo.js" data-no="11" data-name="くだもの がり"></script>
 <body data-state="home">
 <main>
-<a id="menu" class="others" href="../" aria-label="ほかのあそび" draggable="false"><img src="../shovel.jpg" alt="" draggable="false"><img src="../gohan.jpg" alt="" draggable="false"><img src="../yuki.jpg" alt="" draggable="false"><img src="../pizza.jpg" alt="" draggable="false"></a>
+<a id="menu" class="others" href="../" aria-label="ほかのあそび" data-next="imo" draggable="false"><img src="../shovel.jpg" alt="" draggable="false"><img src="../gohan.jpg" alt="" draggable="false"><img src="../yuki.jpg" alt="" draggable="false"><img src="../pizza.jpg" alt="" draggable="false"></a>
 <button id="mute" aria-label="しょうおん" aria-pressed="false">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
     <path d="M3 9H7L12 5V19L7 15H3Z"/>
@@ -611,7 +613,7 @@ home()
 new MutationObserver(() => {
   const again = document.querySelector('#again')
   if (!again || document.querySelector('#other')) return
-  const r = again.getBoundingClientRect(), m = again.offsetParent.getBoundingClientRect(), w = (r.width-14)/2
+  const r = again.getBoundingClientRect(), m = again.offsetParent.getBoundingClientRect(), w = (r.width-20)/3
   if (getComputedStyle(again).position === 'static') { // 縦に並べて置いている遊び。抜けた分の場所を残し、上の絵が動かないようにする
     const space = document.createElement('div')
     space.style.cssText = 'width:'+r.width+'px;height:'+r.height+'px'
@@ -622,8 +624,14 @@ new MutationObserver(() => {
   other.id = 'other'
   other.style.animation = getComputedStyle(again).animation // 遅れて出る遊びでは、そろえて出す
   place(again,r.left-m.left)
-  place(other,r.left-m.left+w+14)
-  again.after(other)
+  const next = other.cloneNode(), to = other.dataset.next
+  next.id = 'next'
+  next.href = '../'+to+'/'
+  next.ariaLabel = 'つぎのあそび'
+  next.innerHTML = '<img src="../'+to+'.jpg" alt="" draggable="false"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="19" fill="#ffcc45" stroke="#fff" stroke-width="4"/><path d="M13 22h17m-7-8 8 8-8 8" fill="none" stroke="#293953" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+  place(next,r.left-m.left+w+10)
+  place(other,r.left-m.left+2*(w+10))
+  again.after(next,other)
 }).observe(document.querySelector('main'),{childList:true,subtree:true})
 </script>
 <script src="../sugu.js"></script>

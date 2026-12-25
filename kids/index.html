@@ -18,6 +18,7 @@ a:active { transform:scale(.96) }
 img { display:block; width:100%; height:100%; object-fit:cover; pointer-events:none }
 </style>
 <script src="memo.js" data-no="0" data-name="一覧"></script>
+<script src="sugu.js"></script>
 <main>
 <a href="shovel/" aria-label="ショベルカー" draggable="false"><img src="shovel.jpg" alt="" draggable="false"></a>
 <a href="senro/" aria-label="せんろ" draggable="false"><img src="senro.jpg" alt="" draggable="false"></a>
@@ -122,5 +123,9 @@ const pressed = new Map()
 document.addEventListener('pointerdown',e => { const a = e.target.closest('a'); if (a && e.button === 0) pressed.set(e.pointerId,a) })
 document.addEventListener('pointerup',e => { pressed.get(e.pointerId)?.click(); pressed.delete(e.pointerId) })
 document.addEventListener('pointercancel',e => pressed.delete(e.pointerId))
+// 遊びから戻った時は、開く前に見ていた位置から
+history.scrollRestoration = 'manual'
+scrollTo(0,sessionStorage.kids_y || 0)
+addEventListener('pagehide',() => { sessionStorage.kids_y = scrollY })
 </script>
 </html>

@@ -613,6 +613,7 @@ new MutationObserver(() => {
   const place = (el,x) => Object.assign(el.style,{position:'absolute',left:x+'px',top:r.top-m.top+'px',width:w+'px',height:r.height+'px',bottom:'auto',right:'auto',translate:'none',transform:'none',margin:0,zIndex:5})
   const other = document.querySelector('#menu').cloneNode(true)
   other.id = 'other'
+  other.style.animation = getComputedStyle(again).animation // 遅れて出る遊びでは、そろえて出す
   place(again,r.left-m.left)
   place(other,r.left-m.left+w+14)
   again.after(other)

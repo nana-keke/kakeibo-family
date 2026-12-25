@@ -16,7 +16,7 @@ svg { display:block; width:100%; height:100%; pointer-events:none }
 #mute[aria-pressed=true] .waves, #mute[aria-pressed=false] .cross { display:none }
 
 .missing { display:block; width:100%; height:100%; border-radius:50%; background:#ff9662 }
-.fuda { position:absolute; overflow:hidden; border:5px solid #fff; border-radius:28px; box-shadow:0 5px 0 #35463d30;
+.fuda { position:absolute; overflow:hidden; border:4px solid #fff; border-radius:20px; box-shadow:0 4px 0 #35463d30;
   animation:hop 2.8s infinite }
 .fuda:active { background:#fff }
 @keyframes hop {
@@ -291,8 +291,8 @@ function home() {
     if (!b) card.id = 'start'
     card.dataset.basho = b
     card.setAttribute('aria-label','はじめる')
-    card.style.cssText = `left:${x-L.fudaW/2}px;top:${y}px;width:${L.fudaW}px;height:${h}px;animation-delay:${b*.9}s`
-    picture(card,b,MONDAI(b+1,b,1).mono,[],L.fudaY-(L.fudaH-h)/2,(L.fudaW-10)/L.nW)
+    card.style.cssText = `left:${x-L.fudaW/2}px;top:${y}px;width:${L.fudaW}px;height:${h}px;animation-delay:${b*.25}s`
+    picture(card,b,MONDAI(b+1,b,1).mono,[],L.fudaY-(L.fudaH-h)/2,(L.fudaW-8)/L.nW)
     card.onclick = () => start(b)
     scene.append(card)
   })

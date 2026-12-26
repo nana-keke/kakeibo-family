@@ -483,6 +483,7 @@ function start(game=choose()) {
   light(KYOKU[0])
   scene.onpointerdown = e=>{
     if (pointer!==undefined || e.button!==0 || data.phase!=='hiku') return
+    if ((e.clientY-scene.getBoundingClientRect().top)/k>625) return // 画面の下端に置いた手のひらでは鳴らさない
     pointer = e.pointerId
     scene.setPointerCapture(pointer)
     select(e)

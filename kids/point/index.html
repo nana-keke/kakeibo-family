@@ -533,8 +533,9 @@ function start(game=choose()) {
   scene.onpointerdown = e => {
     if (e.button!==0 || (e.isTrusted && e.pointerId!==player) || data.phase==='owari') return
     idle = 0
-    const rect = scene.getBoundingClientRect()
-    const i = nearest({x:(e.clientX-rect.left)/k,y:(e.clientY-rect.top)/k},L.teko)
+    const rect = scene.getBoundingClientRect(), y = (e.clientY-rect.top)/k
+    if (y>600) return // 画面の下端に置いた手のひらでは切りかえない
+    const i = nearest({x:(e.clientX-rect.left)/k,y},L.teko)
     if (distance(pos,L.teko[i])<=45) pending[i] = !pending[i]
     else toggle(i)
   }

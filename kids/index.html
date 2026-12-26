@@ -134,6 +134,7 @@ img { display:block; width:100%; height:100%; object-fit:cover; pointer-events:n
 </main>
 <script src="toukei.js"></script>
 <script>
+window.speechSynthesis?.cancel() // 前の画面の声が残っていたら切る
 // 小さい子の押し方でも効くよう、送る動きでなければ、指を離した時に開く
 const pressed = new Map()
 document.addEventListener('pointerdown',e => { const a = e.target.closest('a'); if (a && e.button === 0) pressed.set(e.pointerId,a) })

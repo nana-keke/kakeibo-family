@@ -64,9 +64,9 @@ main { position:relative; max-width:430px; margin:auto; overflow:hidden; backgro
 .others { background:#fffffff2; box-shadow:0 3px 0 #35463d20; display:grid; grid-template-columns:1fr 1fr; gap:4px; -webkit-tap-highlight-color:transparent; touch-action:none }
 .others img { display:block; width:100%; height:100%; min-height:0; object-fit:cover; border-radius:22%; pointer-events:none }
 #menu { position:absolute; top:12px; left:12px; z-index:5; width:72px; height:72px; padding:8px; border-radius:22px }
-body:not([data-state=home]) #menu { display:none }
-#other { position:absolute; padding:8px; border-radius:24px; justify-content:center; grid-template-columns:auto auto; grid-template-rows:1fr 1fr }
-#other img { width:auto; aspect-ratio:1 }
+/* 左上はいつでも「一覧へ戻る」だけ。遊び側の家のボタンは出さない */
+#home { display:none !important }
+body:not([data-state=home]) #menu { width:56px; height:56px; padding:6px; border-radius:18px }
 #next { position:absolute; display:block; padding:6px; border-radius:24px }
 #next svg { position:absolute; right:-6px; bottom:-6px; width:44px; height:44px; pointer-events:none }
 </style>
@@ -638,26 +638,23 @@ home()
 <script>
 new MutationObserver(() => {
   const again = document.querySelector('#again')
-  if (!again || document.querySelector('#other')) return
-  const r = again.getBoundingClientRect(), m = again.offsetParent.getBoundingClientRect(), w = (r.width-20)/3
+  if (!again || document.querySelector('#next')) return
+  const r = again.getBoundingClientRect(), m = again.offsetParent.getBoundingClientRect(), w = (r.width-10)/2
   if (getComputedStyle(again).position === 'static') { // 縦に並べて置いている遊び。抜けた分の場所を残し、上の絵が動かないようにする
     const space = document.createElement('div')
     space.style.cssText = 'width:'+r.width+'px;height:'+r.height+'px'
     again.before(space)
   }
   const place = (el,x) => Object.assign(el.style,{position:'absolute',left:x+'px',top:r.top-m.top+'px',width:w+'px',height:r.height+'px',bottom:'auto',right:'auto',translate:'none',transform:'none',margin:0,zIndex:5})
-  const other = document.querySelector('#menu').cloneNode(true)
-  other.id = 'other'
-  other.style.animation = getComputedStyle(again).animation // 遅れて出る遊びでは、そろえて出す
-  place(again,r.left-m.left)
-  const next = other.cloneNode(), to = other.dataset.next
+  const next = document.querySelector('#menu').cloneNode(), to = next.dataset.next
   next.id = 'next'
+  next.style.animation = getComputedStyle(again).animation // 遅れて出る遊びでは、そろえて出す
+  place(again,r.left-m.left)
   next.href = '../'+to+'/'
   next.ariaLabel = 'つぎのあそび'
   next.innerHTML = '<img src="../'+to+'.jpg" alt="" draggable="false"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="19" fill="#ffcc45" stroke="#fff" stroke-width="4"/><path d="M13 22h17m-7-8 8 8-8 8" fill="none" stroke="#293953" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>'
   place(next,r.left-m.left+w+10)
-  place(other,r.left-m.left+2*(w+10))
-  again.after(next,other)
+  again.after(next)
 }).observe(document.querySelector('main'),{childList:true,subtree:true})
 </script>
 <script src="../sugu.js"></script>

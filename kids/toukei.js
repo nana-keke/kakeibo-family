@@ -80,14 +80,19 @@
       const check = () => { form.querySelector('[value=ok]').disabled = !form.elements.nen.value || !form.elements.sei.value }
       form.onchange = check
       check()
-      form.onsubmit = e => {
+      form.onsubmit = async e => {
         e.preventDefault()
         const ok = e.submitter?.value === 'ok'
+        if (ok && window.kidsOtona && !await window.kidsOtona()) return // アプリ版: 協力は、大人の確認が済んだ時だけ（kounyu.js）
         save('kids_dare', {g:ok ? form.elements.nen.value+form.elements.sei.value : '', t:Date.now()})
         if (!ok) for (const key of ['kids_okuru','kids_hi']) localStorage.removeItem(key)
         box.remove()
         then?.()
       }
+      // 遊びを押した指の click が、出てきたばかりの選択肢に届いて勝手に選ばれるのを止める（押し始めがこの画面の時だけ受ける）
+      let started = false
+      box.addEventListener('pointerdown', () => { started = true }, true)
+      box.addEventListener('click', e => { if (e.detail && !started) { e.stopPropagation(); e.preventDefault() } }, true)
       document.body.append(box)
     }
     // 最初に遊びを選んだ時に聞く。年齢は変わるので、1年たったらもう一度（自動の試験では聞かない）
@@ -100,5 +105,6 @@
     }, true)
     main.insertAdjacentHTML('afterend', BOX+'<button id="ouchi">おうちの方へ</button>')
     document.querySelector('#ouchi').onclick = () => ask()
+    Object.assign(window, {kidsKiku:ask, kidsDare:dare}) // アプリ版の「おうちの方へ」が使う
   }
 }

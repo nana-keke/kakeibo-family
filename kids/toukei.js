@@ -16,13 +16,13 @@
     queue[key] = Math.min(50, (queue[key] || 0)+1)
     save('kids_okuru', queue)
   }
-  // ためた分は、次に画面を開いた時にまとめて送る。圏外なら残しておき、また次に送る
+  // ためた分は、次に画面を開いた時にまとめて送る。圏外やサーバーの不調なら残しておき、また次に送る（受付に断られた分は、何度送っても通らないので捨てる）
   const send = () => {
     const queue = load('kids_okuru', {}), keys = Object.keys(queue)
     if (!keys.length) return
     save('kids_okuru', {})
     const body = JSON.stringify(Object.fromEntries(keys.map(k => [k, {'.sv':{increment:queue[k]}}])))
-    fetch(URL_, {method:'PATCH', body, keepalive:true}).catch(() => {
+    fetch(URL_, {method:'PATCH', body, keepalive:true}).then(r => { if (r.status >= 500) throw r }).catch(() => {
       if (!dare()?.g) return // 送る前に協力をやめた
       const now = load('kids_okuru', {})
       for (const k of keys) now[k] = Math.min(50, (now[k] || 0)+queue[k])
@@ -55,7 +55,7 @@
     addEventListener('pagehide', () => { if (!ever && performance.now() < 20000) add(asobi, 'sugu') }) // すぐやめた
   } else { // 一覧
     const BOX = `<style>
-#kiku { position:fixed; inset:0; z-index:9; overflow:auto; padding:16px; background:#aee4f5; color:#293953; font:16px/1.6 system-ui,sans-serif; touch-action:pan-y }
+#kiku { position:fixed; inset:0; z-index:9; overflow:auto; padding:calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); background:#aee4f5; color:#293953; font:16px/1.6 system-ui,sans-serif; touch-action:pan-y }
 #kiku form { max-width:430px; margin:auto; padding:20px; background:#fff; border-radius:28px }
 #kiku h1 { margin:0 0 4px; font-size:20px } #kiku h2 { margin:16px 0 8px; font-size:16px } #kiku p { margin:0; font-size:14px }
 #kiku .r { display:grid; grid-template-columns:repeat(3,1fr); gap:8px }

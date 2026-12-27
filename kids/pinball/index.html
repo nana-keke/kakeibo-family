@@ -1,0 +1,651 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>ピンボール</title>
+<style>
+* { box-sizing:border-box }
+body { -webkit-touch-callout:none; margin:0; color:#414946; background:#f8f7f2; font: bold 22px system-ui,sans-serif;
+  text-align:center; user-select:none; -webkit-user-select:none }
+button { font:inherit; color:inherit; background:#fffffff2; border:0; border-radius:24px;
+  box-shadow:0 3px 0 #35463d20; cursor:pointer; touch-action:none; padding:0 }
+button:active { background:#f1f1ec }
+svg { display:block; width:100%; height:100%; pointer-events:none }
+#mute { position:absolute; top:12px; right:12px; z-index:5;
+  width:52px; height:52px; border-radius:50%; padding:10px }
+#mute[aria-pressed=true] .waves, #mute[aria-pressed=false] .cross { display:none }
+
+.missing { display:block; width:100%; height:100%; border-radius:50%; background:#ff9662 }
+
+.bumper[data-state=neru] { animation:hop 2.8s infinite }
+.bumper[data-state=neru] svg { animation:breathe 1.5s infinite alternate }
+@keyframes breathe { to { transform:scale(1.045) } }
+@keyframes hop {
+  0%,32%,48%,62%,100% { transform:none }
+  40% { transform:translateY(-18px) }
+  55% { transform:translateY(-11px) }
+}
+body[data-state=home] #tama { animation:float 1s infinite alternate }
+@keyframes float { to { transform:translateY(-9px) } }
+.hane .missing { border-radius:12px }
+body[data-state=play] #scene { cursor:pointer }
+html, body { overflow:hidden; touch-action:none; overscroll-behavior:none }
+body { padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }
+main { position:relative; max-width:430px; margin:auto; overflow:hidden; background:#88dbff;
+  height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) }
+#screen { position:absolute; inset:0 }
+#scene { position:absolute; left:50%; bottom:0; width:375px; height:667px; transform-origin:bottom center }
+#scene div { position:absolute; pointer-events:none }
+#scene svg { overflow:visible }
+#home { position:absolute; top:12px; left:12px; width:52px; height:52px; padding:11px; border-radius:50%; z-index:5 }
+
+#start, #again { position:absolute; left:50%; translate:-50% 0; height:84px }
+#start { background:#ffcc45; width:84px; border-radius:50%; padding:20px 16px 20px 22px }
+#again { background:white; padding:14px; animation:deru .9s steps(1,end) }
+@keyframes deru { from { visibility:hidden } }
+.good { left:126.5px; top:434px; width:122px; height:122px; z-index:4000;
+  display:grid; grid-template:100% / 100%; place-items:center; animation:cheer .65s }
+@keyframes cheer { 0% { transform:scale(.6) } 55% { transform:scale(1.2) } }
+.confetti { position:absolute; inset:0; margin:auto; width:8px; height:14px; border-radius:2px;
+  background:#ef8079; rotate:var(--angle); transform:translateY(-42px);
+  animation:scatter 1.2s forwards }
+.confetti:nth-of-type(3n) { background:#55bfa5 }
+.confetti:nth-of-type(3n+1) { background:#efb539 }
+@keyframes scatter {
+  70% { opacity:1 }
+  to { transform:translateY(-135px) rotate(240deg); opacity:0 }
+}
+@media (prefers-reduced-motion:reduce) {
+  * { animation:none !important }
+  .confetti { display:none }
+  #again { animation:deru .9s steps(1,end) !important }
+}
+</style>
+<meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+.others { background:#fffffff2; box-shadow:0 3px 0 #35463d20; display:grid; grid-template-columns:1fr 1fr; gap:4px; -webkit-tap-highlight-color:transparent; touch-action:none }
+.others img { display:block; width:100%; height:100%; min-height:0; object-fit:cover; border-radius:22%; pointer-events:none }
+#menu { position:absolute; top:12px; right:12px; z-index:5; width:72px; height:72px; padding:8px; border-radius:22px }
+#mute { left:12px; right:auto }
+/* 右上はいつでも「一覧へ戻る」だけ（左上は消音。12/26 本人の指定）。遊び側の家のボタンは出さない */
+#home { display:none !important }
+body:not([data-state=home]) #menu { width:56px; height:56px; padding:6px; border-radius:18px }
+#next { position:absolute; display:block; padding:6px; border-radius:24px }
+#next svg { position:absolute; right:-6px; bottom:-6px; width:44px; height:44px; pointer-events:none }
+</style>
+<script src="../kagi.js" data-kazoku></script>
+<script src="../memo.js" data-no="139" data-name="ピンボール"></script>
+<body data-state="home">
+<main>
+<a id="menu" class="others" href="../" aria-label="ほかのあそび" data-next="hashi" draggable="false"><img src="../shovel.jpg" alt="" draggable="false"><img src="../gohan.jpg" alt="" draggable="false"><img src="../yuki.jpg" alt="" draggable="false"><img src="../pizza.jpg" alt="" draggable="false"></a>
+<button id="mute" aria-label="しょうおん" aria-pressed="false">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M3 9H7L12 5V19L7 15H3Z"/>
+    <path class="waves" d="M16 9Q19 12 16 15M19 6Q25 12 19 18"/>
+    <path class="cross" d="M16 9L22 15M22 9L16 15"/>
+  </svg>
+</button>
+<div id="screen"></div>
+</main>
+<script src="common.js"></script>
+<script src="art.js"></script>
+<script src="layout.js"></script>
+<script>
+
+const KO = ['usagi','kuma','neko','kaeru','hiyoko','panda']
+const L = LAYOUT, H = L.hane
+const main = document.querySelector('main')
+const board = document.querySelector('#screen')
+const state = document.body.dataset
+let drag, width, scene, k
+const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+const mute = document.querySelector('#mute')
+const tones = {tap:[420,540,.08], posu:[270,85,.13,.07],
+  patan:[360,135,.085,.06], right:[650,980,.16,.065], high:[820,1230,.18,.06]}
+const voices = new Map()
+let audio, muted = false
+function enableAudio() {
+  try {
+    audio ||= new AudioContext()
+    if (audio.state !== 'running') audio.resume().catch(()=>{})
+  } catch {}
+}
+document.addEventListener('pointerdown', enableAudio, true)
+document.addEventListener('pointerup', enableAudio, true)
+document.addEventListener('keydown', enableAudio, true)
+function silence() {
+  for (const voice of voices.values()) {
+    voice.disconnect?.()
+    voice.stop()
+  }
+  voices.clear()
+}
+// できたときのファンファーレ: [音の高さ, 始まり, 長さ, 音量]
+const FANFARE = [[[67,55],0,.12,.1], [[67,55],.15,.12,.1], [[67,55],.3,.12,.1],
+  [[72,60],.45,.2,.1], [[76,64],.68,.2,.1], [[60,67,72,76,79],.92,1,.075]]
+function fanfare(now) {
+  const out = audio.createGain()
+  out.connect(audio.destination)
+  voices.set('done',{disconnect:() => out.disconnect(), stop() {}})
+  for (const [midis,delay,length,volume] of FANFARE)
+    for (const midi of midis) for (const detune of [-6,6]) {
+      const at = now+delay, end = at+length
+      const voice = audio.createOscillator(), filter = audio.createBiquadFilter(), gain = audio.createGain()
+      voice.type = 'sawtooth'
+      voice.frequency.value = 440*2**((midi-69)/12)
+      voice.detune.value = detune
+      filter.type = 'lowpass'
+      filter.frequency.setValueAtTime(1280,at)
+      filter.frequency.linearRampToValueAtTime(3200,at+.06)
+      filter.frequency.linearRampToValueAtTime(1600,end)
+      gain.gain.setValueAtTime(.0001,at)
+      gain.gain.linearRampToValueAtTime(volume,at+.025)
+      gain.gain.setValueAtTime(volume*.8,at+length*.55)
+      gain.gain.exponentialRampToValueAtTime(.0001,end)
+      voice.connect(filter).connect(gain).connect(out)
+      voice.start(at)
+      voice.stop(end)
+    }
+}
+function sound(kind,index=0) {
+  if (!audio || muted || document.hidden) return
+  try {
+    const now = audio.currentTime
+    if (kind === 'done') return fanfare(now)
+    const [from,to,length,volume=.095] = kind==='hit' ? [480+index*75,720+index*100,.2,.065] : tones[kind]
+    const gain = audio.createGain()
+    const voice = audio.createOscillator()
+    voice.frequency.setValueAtTime(from,now)
+    voice.frequency.exponentialRampToValueAtTime(to,now+length)
+    voice.connect(gain)
+    gain.gain.setValueAtTime(0,now)
+    gain.gain.linearRampToValueAtTime(volume,now+.012)
+    gain.gain.linearRampToValueAtTime(0,now+length)
+    gain.connect(audio.destination)
+    voices.get(kind)?.stop()
+    voices.set(kind,voice)
+    voice.onended = () => { if (voices.get(kind) === voice) voices.delete(kind) }
+    voice.start(now)
+    voice.stop(now+length)
+  } catch {}
+}
+function stopGuide() {
+  try { window.speechSynthesis?.cancel() } catch {}
+}
+function findVoice() {
+  try {
+    // iPhoneの一覧にはロボット風の声（Eloquence）も混ざるので後回しにし、高品質版があれば優先する
+    const rank = ({voiceURI,name}) => /eloquence|\b(Eddy|Flo|Grandma|Grandpa|Reed|Rocko|Sandy|Shelley)\b/i.test(voiceURI+' '+name) ? 0
+      : /enhanced|premium|拡張|プレミアム/i.test(voiceURI+' '+name) ? 2 : 1
+    return window.speechSynthesis?.getVoices().filter(v => /^ja(-|$)/i.test(v.lang) && v.localService === true)
+      .sort((a,b) => rank(b)-rank(a))[0]
+  } catch {}
+}
+findVoice() // 初回の操作前に音声一覧の読み込みを始める
+function sayGuide(text) {
+  if (muted || document.hidden) return
+  stopGuide()
+  const voice = findVoice()
+  if (!voice) return
+  try {
+    const utterance = new SpeechSynthesisUtterance(text)
+    utterance.lang = voice.lang
+    utterance.voice = voice
+    window.speechSynthesis.speak(utterance)
+  } catch {}
+}
+mute.onclick = () => {
+  muted = !muted
+  mute.setAttribute('aria-pressed',muted)
+  if (muted) {
+    silence()
+    stopGuide()
+  } else sound('tap')
+}
+
+function common(id) {
+  return window.ART?.['common/'+id] || '<span class="missing"></span>'
+}
+const timers = new Set()
+function later(ms,fn) {
+  const id = setTimeout(() => { timers.delete(id); fn() },ms)
+  timers.add(id)
+  return id
+}
+function animate(el,frames,ms,fill='none') {
+  if (!reduced.matches) el.animate(frames,{duration:ms,easing:'ease-out',fill})
+}
+function bounce(el) {
+  animate(el,[{transform:'none'},{transform:'translateY(-7px)'},{transform:'none'}],300)
+}
+let primary
+document.addEventListener('pointerdown',e => {
+  if (e.isPrimary && e.button === 0) primary = e.pointerId
+},true)
+document.addEventListener('click',e => {
+  if (e.pointerType && e.pointerId !== primary) e.stopPropagation()
+},true)
+document.oncontextmenu = e => e.preventDefault()
+function reset(screen) {
+  timers.forEach(id => clearTimeout(id))
+  timers.clear()
+  drag?.stop()
+  drag = null
+  silence()
+  stopGuide()
+  state.state = screen
+  main.style.height = ''
+  width = innerWidth
+  if (screen === 'play') main.style.height = main.clientHeight+'px'
+  k = Math.max(main.clientWidth/375,main.clientHeight/667)
+  board.innerHTML = screen === 'home' ? '' : `<button id="home" aria-label="はじめにもどる">
+    <svg viewBox="0 0 24 24"><path d="M3 10L12 2L21 10V21H15V14H9V21H3Z" fill="none"
+      stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>`
+  if (screen !== 'home') board.firstChild.onclick = home
+  board.insertAdjacentHTML('beforeend','<div id="scene"></div>')
+  scene = board.lastChild
+  scene.style.transform = 'translateX(-50%) scale('+k+')'
+  put(screen === 'done' ? 'bg_goal' : 'bg',{x:187.5,y:667,w:375},667/375,0)
+}
+
+function art(id) {
+  return window.ART?.['pinball/'+id] || (id === 'bg' ? '' : '<span class="missing"></span>')
+}
+function put(id,{x,y,w},ratio,z) {
+  const el = document.createElement('div')
+  el.style.cssText = `left:${x-w/2}px;top:${y-w*ratio}px;width:${w}px;height:${w*ratio}px;z-index:${z}`
+  el.innerHTML = art(id)
+  scene.append(el)
+  return el
+}
+function mid(id,x,y,w,ratio,z) {
+  return put(id,{x,y:y+w*ratio/2,w},ratio,z)
+}
+function sample(list,n) {
+  const pool = [...list]
+  return Array.from({length:n},() => pool.splice(Math.floor(Math.random()*pool.length),1)[0])
+}
+
+function choose() {
+  return {animals:sample(KO,L.bumper.length)}
+}
+function label(el,cls,id,status) {
+  el.className = cls
+  Object.assign(el.dataset,{id,state:status})
+  return el
+}
+
+function setup(game) {
+  Object.assign(scene.dataset,{phase:'asobu',count:0})
+  const animals = L.bumper.map(({x,y,w},i)=>{
+    const id = game.animals[i]
+    const el = label(mid(id,x,y,w,1,10),'bumper',id,'neru')
+    el.style.animationDelay = i*.9+'s'
+    return el
+  })
+  scene.insertAdjacentHTML('beforeend','<div style="inset:0;z-index:20"><svg viewBox="0 0 375 667">'+
+    L.suberi.map(([a,b])=>`<path d="M${a}L${b}" stroke="#8fe0f5" stroke-width="12" stroke-linecap="round"/>`).join('')+'</svg></div>')
+  const wings = H.x.map((x,i)=>{
+    const el = mid('hane',x+(i?-26:26),H.y,H.w,H.ratio,30)
+    el.className = 'hane'
+    el.dataset.i = i
+    el.style.transformOrigin = i?'84.2% 50%':'15.8% 50%'
+    return {el,x,angle:H.yasumi,held:false,window:0}
+  })
+  const ball = mid('tama',L.tama.x,L.tama.y,L.tama.w,1,40)
+  ball.id = 'tama'
+  function draw({x,y}) {
+    ball.style.left = x-L.tama.w/2+'px'
+    ball.style.top = y-L.tama.w/2+'px'
+    wings.forEach(({el,angle},i)=>{
+      el.style.transform = i ? 'rotate('+(-angle)+'deg) scaleX(-1)' : 'rotate('+angle+'deg)'
+    })
+  }
+  draw(L.tama)
+  return {animals,wings,draw}
+}
+function home() {
+  reset('home')
+  const game = choose()
+  setup(game)
+  board.insertAdjacentHTML('beforeend',`<button id="start" aria-label="はじめる">
+    <svg viewBox="0 0 56 56"><path d="M12 7L48 28L12 49Z" fill="#293953" stroke="#293953" stroke-width="7" stroke-linejoin="round"/></svg></button>`)
+  const button = board.querySelector('#start')
+  button.style.left = main.clientWidth/2+(L.start.x-187.5)*k+'px'
+  button.style.top = main.clientHeight-(667-L.start.y)*k-42+'px'
+  button.onclick = () => start(game)
+}
+function done(game) {
+  const old = [...scene.children]
+  reset('done')
+  const previous = document.createElement('div')
+  previous.style.cssText = 'inset:0;z-index:1000'
+  for (const el of old) {
+    el.style.animation = 'none'
+    previous.append(el)
+  }
+  scene.append(previous)
+  animate(previous,[{opacity:1},{opacity:0}],400,'forwards')
+  if (reduced.matches) previous.remove()
+  else later(400,()=>previous.remove())
+  game.animals.forEach((id,i) => {
+    label(put(id+'_a',L.goal.ko[i],100/90,300+i),'ko',id,'okita')
+  })
+  scene.insertAdjacentHTML('beforeend',`<div class="good" role="img" aria-label="できたね">
+      ${common('good')}${Array.from({length:12},(_,i) =>
+        `<span class="confetti" style="--angle:${i*30}deg"></span>`).join('')}</div>`)
+  board.insertAdjacentHTML('beforeend',`<button id="again" aria-label="もういっかい">
+      <svg viewBox="0 0 56 56" fill="none" stroke="#293953" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M44 17A20 20 0 1 0 47 35M44 5V18H31"/></svg></button>`)
+  const again = board.querySelector('#again')
+  again.style.width = 270*k+'px'
+  again.style.top = (main.clientHeight-(667-564)*k)+'px'
+  again.onclick = () => start()
+  sound('done')
+  later(1800,() => sayGuide('できたね！')) // ファンファーレの後に言う
+}
+
+
+
+function start(game=choose()) {
+  reset('play')
+  const {animals,wings,draw} = setup(game)
+  const data = scene.dataset, fingers = new Map()
+  const ball = {...L.tama,vx:0,vy:0}
+  const radius = ball.w/2
+  let frame, previous = performance.now(), idle = 0, sinceWake = 0
+  let started = false, count = 0, ending = 0, wind, guided
+  let anchor = {...ball}, still = 0
+  sound('tap')
+  sayGuide('がめんを おして、たまを はじいてね！')
+
+  function hit(i) {
+    const el = animals[i]
+    if (el.dataset.state==='neru') {
+      el.dataset.state = 'okita'
+      el.innerHTML = art(el.dataset.id+'_h')
+      data.count = ++count
+      sinceWake = 0
+    }
+    sound('hit',count)
+    animate(el,[{filter:'brightness(1.8)',transform:'scale(1.16)'},{filter:'none',transform:'none'}],300)
+    if (count===animals.length) {
+      data.phase = 'owari'
+      animals.forEach(friend=>animate(friend,[
+        {transform:'none'},{transform:'translateY(-18px)',filter:'drop-shadow(0 0 12px gold)'},
+        {transform:'none'}],880))
+    }
+  }
+  function launch() {
+    let target, distance = Infinity
+    L.bumper.forEach((b,i)=>{
+      const d = Math.hypot(b.x-ball.x,b.y-ball.y)
+      if (animals[i].dataset.state==='neru' && d<distance) {
+        target = b
+        distance = d
+      }
+    })
+    if (!target) return
+    const dx = target.x-ball.x, height = ball.y-target.y
+    if (sinceWake>=5) {
+      guided = target
+      ball.vx = 640*dx/distance
+      ball.vy = -640*height/distance
+      return
+    }
+    const vy = Math.max(480,Math.sqrt(1040*(height+14)))
+    const time = 2*height/(vy+Math.sqrt(vy*vy-1040*height))
+    ball.vx = Math.sign(dx)*Math.min(Math.abs(dx/time),vy/Math.sqrt(3),Math.sqrt(640*640-vy*vy))
+    ball.vy = -vy
+  }
+  function reflect(nx,ny,min=0) {
+    const speed = nx*ball.vx+ny*ball.vy
+    const impulse = Math.max(min-speed,-1.62*speed,0)
+    ball.vx += impulse*nx
+    ball.vy += impulse*ny
+  }
+  function walls() {
+    const {x0,x1,y0} = L.kabe
+    const cx = (x0+x1)/2, cy = y0+150
+    if (ball.y<cy) {
+      const dx = ball.x-cx, dy = ball.y-cy, d = Math.hypot(dx,dy)
+      if (d>150-radius) {
+        ball.x = cx+dx*(150-radius)/d
+        ball.y = cy+dy*(150-radius)/d
+        reflect(-dx/d,-dy/d)
+      }
+    }
+    if (ball.x<x0+radius) {
+      ball.x = x0+radius
+      reflect(1,0)
+    }
+    if (ball.x>x1-radius) {
+      ball.x = x1-radius
+      reflect(-1,0)
+    }
+  }
+  function segment([x,y],[endX,endY],r,wing) {
+    const dx = endX-x, dy = endY-y
+    const t = Math.max(0,Math.min(1,((ball.x-x)*dx+(ball.y-y)*dy)/(dx*dx+dy*dy)))
+    const u = ball.x-x-t*dx, v = ball.y-y-t*dy
+    const d = Math.hypot(u,v)
+    if (wing && wing.window>0 && d<=22 && !guided) {
+      wing.window = 0
+      launch()
+      return true
+    }
+    if (d>r) return false
+    const nx = d ? u/d : 0, ny = d ? v/d : -1
+    ball.x += (r-d)*nx
+    ball.y += (r-d)*ny
+    reflect(nx,ny)
+    if (wing && wing.angle===H.hajiku && t===0 && v<0 && Math.abs(ball.vy)<80) {
+      Object.assign(ball,{x,y:y-r,vx:0,vy:0})
+    }
+    return true
+  }
+  function step(dt) {
+    wings.forEach(w=>{
+      const speed = (H.yasumi-H.hajiku)/(w.held?.06:.12)
+      w.angle = w.held ? Math.max(H.hajiku,w.angle-speed*dt) : Math.min(H.yasumi,w.angle+speed*dt)
+      w.window = Math.max(0,w.window-dt)
+    })
+    if (!started) return
+    if (wind) {
+      const t = Math.min(1,wind.time+=dt*2)
+      ball.x = wind.x+(wind.to-wind.x)*t
+      ball.y = wind.y+(470-wind.y)*t
+      if (t===1) wind = null
+      return
+    }
+    if (!guided) ball.vy += 520*dt
+    const scale = Math.min(1,640/Math.hypot(ball.vx,ball.vy))
+    ball.vx *= scale
+    ball.vy *= scale
+    ball.x += ball.vx*dt
+    ball.y += ball.vy*dt
+    walls()
+    for (const [a,b] of L.suberi) segment(a,b,radius+6)
+    let supported = false
+    wings.forEach((w,i)=>{
+      const angle = w.angle*Math.PI/180
+      const end = [w.x+(i?-1:1)*H.nagasa*Math.cos(angle),H.y+H.nagasa*Math.sin(angle)]
+      if (segment([w.x,H.y],end,22,w)) supported = true
+    })
+    for (const [i,b] of L.bumper.entries()) {
+      if (guided && b!==guided) continue // the helping shot flies past friends already awake
+      const dx = ball.x-b.x, dy = ball.y-b.y, d = Math.hypot(dx,dy)
+      const r = radius+b.w/2
+      if (d>=r) continue
+      guided = null
+      ball.x = b.x+r*dx/d
+      ball.y = b.y+r*dy/d
+      reflect(dx/d,dy/d,330)
+      hit(i)
+      if (data.phase==='owari') return
+    }
+    walls()
+    if (ball.y>650) {
+      wind = {x:ball.x,y:ball.y,to:ball.x<187.5?225:150,time:0}
+      ball.vx = ball.vy = 0
+    }
+    still += dt
+    if (supported || Math.hypot(anchor.x-ball.x,anchor.y-ball.y)>=10) {
+      anchor = {...ball}
+      still = 0
+    } else if (still>=2) {
+      ball.vx = ball.x<187.5?125:-125
+      ball.vy = -240
+      still = 0
+    }
+  }
+  function tick(now) {
+    let dt = Math.max(0,Math.min(.05,(now-previous)/1000))
+    previous = now
+    if (data.phase==='owari') {
+      ending += dt
+      if (ending>=.9) return done(game)
+    } else {
+      sinceWake += dt
+      idle += dt
+      if (idle>=5) {
+        idle = 0
+        wings.forEach(w=>{ if (!w.held) bounce(w.el) })
+      }
+      while (dt>0 && data.phase==='asobu') {
+        const stepTime = Math.min(.008,dt)
+        step(stepTime)
+        dt -= stepTime
+      }
+      draw(ball)
+    }
+    frame = requestAnimationFrame(tick)
+  }
+  function release(id) {
+    const wing = fingers.get(id)
+    fingers.delete(id)
+    if (wing && ![...fingers.values()].includes(wing)) {
+      wing.held = false
+      wing.window = 0
+    }
+  }
+  drag = {
+    cancel() {
+      for (const id of fingers.keys()) if (!touches.has(id)) release(id)
+    },
+    stop:()=>cancelAnimationFrame(frame)
+  }
+  scene.onpointerdown = e=>{
+    if (e.button!==0 || fingers.has(e.pointerId) || data.phase!=='asobu') return
+    const rect = scene.getBoundingClientRect()
+    const x = (e.clientX-rect.left)/k, y = (e.clientY-rect.top)/k
+    if (y>610 && (x<70 || x>305)) return
+    const wing = wings[x<187.5?0:1]
+    fingers.set(e.pointerId,wing)
+    if (e.isTrusted) scene.setPointerCapture(e.pointerId)
+    started = true
+    idle = 0
+    wing.held = true
+    wing.window = .18
+    sound('patan')
+  }
+  scene.onpointermove = e=>{
+    if (e.pointerType==='mouse' && !(e.buttons&1)) release(e.pointerId)
+  }
+  scene.onpointerup = scene.onpointercancel = scene.onlostpointercapture = e=>release(e.pointerId)
+  frame = requestAnimationFrame(tick)
+}
+window.onblur = () => {
+  touches.clear()
+  drag?.cancel()
+  pressed.clear()
+  silence()
+  stopGuide()
+}
+window.onpagehide = home
+document.onvisibilitychange = () => { if (document.hidden) home() }
+window.onresize = () => {
+  if (width !== innerWidth) {
+    if (state.state !== 'home') start()
+    else home()
+  }
+}
+// 手のひらが先に触れていても遊べるよう、操作役は「動いている指」にする。止まっている指からは、後から来た指へ交代する。
+// 動かしている最中は、別の指が触れても交代しない
+const touches = new Map()
+let player
+const resting = t => !t || performance.now()-t.moved >= 300
+addEventListener('pointerdown',e => {
+  if (e.button !== 0 || !e.isTrusted || e.target.closest?.('#home,#mute,#menu')) return
+  touches.set(e.pointerId,{x:e.clientX,y:e.clientY,moved:-Infinity})
+  if (!resting(touches.get(player))) return
+  if (touches.has(player) && player !== e.pointerId) drag?.cancel()
+  player = e.pointerId
+},true)
+addEventListener('pointermove',e => {
+  const t = touches.get(e.pointerId), mine = player === e.pointerId
+  // 手のひらは少しずれるので、交代には大きめの動きを求める
+  if (!t || Math.hypot(e.clientX-t.x,e.clientY-t.y) < (mine ? 8 : 24)) return
+  const {x,y} = t
+  Object.assign(t,{x:e.clientX,y:e.clientY,moved:performance.now()})
+  if (mine || state.state !== 'play' || !resting(touches.get(player))) return
+  drag?.cancel()
+  player = e.pointerId
+  e.target.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:e.pointerId,pointerType:e.pointerType,clientX:x,clientY:y,buttons:1}))
+},true)
+for (const type of ['pointerup','pointercancel']) addEventListener(type,e => touches.delete(e.pointerId),true)
+// 小さい子の押し方（指がずれる・少し外を押す・手のひらが触れている）でも効くよう、click に頼らず指を離した時に反応する。
+// 最初の画面はどこを押しても始まる
+const pressed = new Map()
+document.addEventListener('pointerdown',e => {
+  if (e.button !== 0) return
+  const button = e.target.closest?.('button,a')
+  if (button || state.state === 'home') pressed.set(e.pointerId,{button:button || document.querySelector('#start'),at:performance.now()})
+},true)
+document.addEventListener('pointerup',e => {
+  const {button,at} = pressed.get(e.pointerId) || {}
+  pressed.delete(e.pointerId)
+  // 戻る・消音は、短く押してその上で離した時だけ（手のひらが乗っていただけでは効かせない）
+  if (/^(home|mute|menu)$/.test(button?.id) && (performance.now()-at > 700 || !button.contains(document.elementFromPoint(e.clientX,e.clientY)))) return
+  // 押している間に画面が変わっていたら何もしない
+  if (button?.isConnected) {
+    handled = {button,at:performance.now()}
+    button.click()
+  }
+},true)
+document.addEventListener('pointercancel',e => pressed.delete(e.pointerId),true)
+// 上で反応した直後に届く click を二重に効かせない（画面が替わった時は、同じ場所に出た別のボタンにも）
+let handled
+document.addEventListener('click',e => {
+  if (e.isTrusted && handled && (!handled.button.isConnected || handled.button.contains(e.target)) && performance.now()-handled.at < 400) { e.stopPropagation(); e.preventDefault() }
+},true)
+home()
+</script>
+<script>
+new MutationObserver(() => {
+  const again = document.querySelector('#again')
+  if (!again || document.querySelector('#next')) return
+  const r = again.getBoundingClientRect(), m = again.offsetParent.getBoundingClientRect(), w = (r.width-10)/2
+  if (getComputedStyle(again).position === 'static') { // 縦に並べて置いている遊び。抜けた分の場所を残し、上の絵が動かないようにする
+    const space = document.createElement('div')
+    space.style.cssText = 'width:'+r.width+'px;height:'+r.height+'px'
+    again.before(space)
+  }
+  const place = (el,x) => Object.assign(el.style,{position:'absolute',left:x+'px',top:r.top-m.top+'px',width:w+'px',height:r.height+'px',bottom:'auto',right:'auto',translate:'none',transform:'none',margin:0,zIndex:5})
+  const next = document.querySelector('#menu').cloneNode(), to = next.dataset.next
+  next.id = 'next'
+  next.style.animation = getComputedStyle(again).animation // 遅れて出る遊びでは、そろえて出す
+  place(again,r.left-m.left)
+  next.href = '../'+to+'/'
+  next.ariaLabel = 'つぎのあそび'
+  next.innerHTML = '<img src="../'+to+'.jpg" alt="" draggable="false"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="19" fill="#ffcc45" stroke="#fff" stroke-width="4"/><path d="M13 22h17m-7-8 8 8-8 8" fill="none" stroke="#293953" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+  place(next,r.left-m.left+w+10)
+  again.after(next)
+}).observe(document.querySelector('main'),{childList:true,subtree:true})
+</script>
+<script src="../toukei.js"></script>
+<script src="../koe.js"></script>
+<script src="../sugu.js"></script>
+</body>
+</html>

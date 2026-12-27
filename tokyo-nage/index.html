@@ -59,7 +59,7 @@ dialog button:focus-visible { outline: 3px solid #17202a; outline-offset: 2px; }
 <form id="entry"><label for="name">ランキングに載せる名前</label><input id="name" maxlength="10" autocomplete="nickname" required><button>載せる</button></form>
 <p class="note" id="sent" role="status"></p><ol id="ranks"></ol><button id="rename" class="plain" type="button">名前を変える</button><button id="next" class="main" type="button">もう一度</button><button id="look" type="button">街を見る</button></dialog>
 <dialog id="table"><p>ランキング</p><p class="note" id="table-note" role="status"></p><ol id="table-ranks"></ol><button id="close" type="button">閉じる</button></dialog>
-<script src="city.js"></script>
+<script src="city.js?v=2"></script><!-- raise the number whenever city.js changes: browsers keep the old one -->
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script type="module">
@@ -68,7 +68,7 @@ import * as THREE from 'three';
 // ===== LOGIC START (no screen code in here: test.js runs this part in Node)
 // Metres and seconds. x = east, y = up, z = south.
 const GRAVITY = 45;   // stronger than real, or things this big look like slow motion
-const HOLD = 75;      // how high a grabbed building hovers
+const HOLD = 85;      // how high a grabbed building hovers, above the lowest ground
 const CELL = 4;       // size of one square of the "what stands here" map
 const TOUGH = 8;      // damage a building takes before it falls
 const ROUND = 180;    // seconds to play, from the first building pulled out
@@ -78,19 +78,25 @@ const BIG_SKILL = 5;  // hammer and dozer are bigger than nearly everything: wit
 const WAVE = 120;     // how far a shock wave reaches
 const TONS = .3;      // a building weighs about this much per cubic metre of its outline
 
+function landAt(l, x, z) {  // height of the ground
+  const i = Math.max(0, Math.min(l.n - 1.001, (x + l.far) / l.step)), k = Math.max(0, Math.min(l.n - 1.001, (z + l.far) / l.step));
+  const a = Math.floor(i), b = Math.floor(k), u = i - a, v = k - b, j = b * l.n + a;
+  return ((l.h[j] * (1 - u) + l.h[j + 1] * u) * (1 - v) + (l.h[j + l.n] * (1 - u) + l.h[j + l.n + 1] * u) * v) / 10;
+}
+
 function newGame(city) {
   const n = Math.ceil((city.half * 2 + 160) / CELL);
-  const g = { n, off: n * CELL / 2, who: new Int16Array(n * n), top: new Float32Array(n * n), pile: new Float32Array(n * n),
+  const g = { land: city.land, n, off: n * CELL / 2, who: new Int16Array(n * n), top: new Float32Array(n * n), pile: new Float32Array(n * n),
     dirty: true, buildings: [], chunks: [], active: [], moved: [], events: [], waves: [], held: null, tx: 0, tz: 0,
     started: false, left: ROUND, over: false, score: 0, throws: [] };
   for (const c of city.b) {
-    const h = c.h / 10, s = c.s / 10, b = { i: g.buildings.length, name: c.n, skill: SKILLS[c.n], x: c.x / 10, z: c.z / 10, h, chunks: [], cols: [], vol: 0, wide: s };
+    const h = c.h / 10, s = c.s / 10, b = { i: g.buildings.length, name: c.n || (c.u ? '高架・歩道橋' : ''), skill: SKILLS[c.n], x: c.x / 10, z: c.z / 10, gy: c.y / 10, h, chunks: [], cols: [], vol: 0, wide: s };
     for (let k = 0; k < c.k.length; k += 3) {
-      const x = c.k[k] / 10, z = c.k[k + 1] / 10, tall = c.k[k + 2] / 10, layers = Math.max(1, Math.round(tall / s));
-      b.cols.push({ x, z, top: tall });
+      const x = c.k[k] / 10, z = c.k[k + 1] / 10, top = c.k[k + 2] / 10, under = c.u ? c.u[k / 3] / 10 : 0, tall = top - under, layers = Math.max(1, Math.round(tall / s));
+      b.cols.push({ x, z, top, under });
       b.wide = Math.max(b.wide, 2 * Math.abs(x) + s, 2 * Math.abs(z) + s);
       for (let l = 0; l < layers; l++) {
-        const q = { i: g.chunks.length, b, lx: x, ly: (l + .5) * tall / layers, lz: z, w: s, h: tall / layers, vol: s * s * tall / layers, loose: false, last: null };
+        const q = { i: g.chunks.length, b, lx: x, ly: under + (l + .5) * tall / layers, lz: z, w: s, h: tall / layers, vol: s * s * tall / layers, loose: false, last: null };
         g.chunks.push(q); b.chunks.push(q); b.vol += q.vol;
       }
     }
@@ -101,7 +107,7 @@ function newGame(city) {
 }
 
 function home(b) {  // standing where it was built
-  Object.assign(b, { state: 'stand', broken: b.chunks.some((q) => q.loose), damage: b.damage || 0, t: 0, px: b.x, py: 0, pz: b.z, lx: 0, ly: 0, lz: 0, ax: 1, az: 0, ang: 0, spin: 0, vx: 0, vy: 0, vz: 0 });
+  Object.assign(b, { state: 'stand', broken: b.chunks.some((q) => q.loose), damage: b.damage || 0, t: 0, px: b.x, py: b.gy, pz: b.z, lx: 0, ly: 0, lz: 0, ax: 1, az: 0, ang: 0, spin: 0, vx: 0, vy: 0, vz: 0 });
 }
 
 // Where a point of the building is now: turned by ang around the level axis (ax, 0, az) through the pivot p
@@ -113,6 +119,8 @@ function place(b, x, y, z, out) {
   out.z = b.pz + z * c + b.ax * y * s + b.az * d;
   return out;
 }
+// Where a piece is. A stump stays put while the part above it falls
+const pieceAt = (b, q, out) => q.stump ? Object.assign(out, { x: b.x + q.lx, y: b.gy + q.ly, z: b.z + q.lz }) : place(b, q.lx, q.ly, q.lz, out);
 function velocity(b, p, out) {  // of the point p of a moving, turning building
   const x = p.x - b.px, y = p.y - b.py, z = p.z - b.pz;
   out.x = b.vx - b.az * y * b.spin; out.y = b.vy + (b.az * x - b.ax * z) * b.spin; out.z = b.vz + b.ax * y * b.spin;
@@ -131,7 +139,7 @@ const cellsUnder = (g, x, z, w, f) => {
 function mapStanding(g) {
   g.who.fill(-1); g.top.fill(0);
   for (const b of g.buildings) if (b.state === 'stand' || b.state === 'pull')
-    for (const c of b.cols) cellsUnder(g, b.x + c.x, b.z + c.z, b.wide > CELL ? Math.max(CELL, b.chunks[0].w) : CELL, (k) => { if (c.top > g.top[k]) { g.top[k] = c.top; g.who[k] = b.i; } });
+    for (const c of b.cols) cellsUnder(g, b.x + c.x, b.z + c.z, b.wide > CELL ? Math.max(CELL, b.chunks[0].w) : CELL, (k) => { if (b.gy + c.top > g.top[k]) { g.top[k] = b.gy + c.top; g.who[k] = b.i; } });
   g.dirty = false;
 }
 function standingAt(g, x, y, z) {
@@ -189,7 +197,7 @@ const rnd = (a) => (Math.random() - .5) * 2 * a;
 const P = {}, V = {};
 function loosen(g, q, vx, vy, vz) {
   const b = q.b;
-  place(b, q.lx, q.ly, q.lz, P);
+  pieceAt(b, q, P);
   Object.assign(q, { loose: true, x: P.x, y: P.y, z: P.z, vx, vy, vz, spin: rnd(4), ang: b.ang, ax: b.ax, ay: 0, az: b.az });
   if (Math.abs(b.ang) < .2) { const a = rnd(Math.PI); q.ax = Math.cos(a); q.az = Math.sin(a); q.ang = 0; }
   b.count--; b.broken = true; g.active.push(q);
@@ -197,12 +205,13 @@ function loosen(g, q, vx, vy, vz) {
 function shatter(g, b, keep, px, py, pz) {  // keep: how much of its speed the pieces keep; p: an extra push
   let n = 0;
   for (const q of b.chunks) if (!q.loose) {
+    if (q.stump) { loosen(g, q, rnd(7), -Math.random() * 12, rnd(7)); continue; }
     velocity(b, place(b, q.lx, q.ly, q.lz, P), V);
     const up = .3 + .7 * q.ly / b.h, j = 5 + q.w * .5;
     loosen(g, q, V.x * keep + px * up + rnd(j), Math.max(-60, V.y * keep) + py + Math.random() * j, V.z * keep + pz * up + rnd(j));
     if (n++ % 6 === 0) g.events.push({ type: 'dust', x: q.x, y: q.y, z: q.z, r: 8 + q.w });
   }
-  if (b.skill === 'hammer' && b.state === 'fly') g.waves.push({ x: b.px, z: b.pz, r: 0, from: b });
+  if (b.skill === 'hammer' && b.state === 'fly' && b.by.weapon === b) g.waves.push({ x: b.px, y: landAt(g.land, b.px, b.pz), z: b.pz, r: 0, from: b });
   if (g.held === b) g.held = null;
   b.state = 'gone'; g.dirty = true;
   g.events.push({ type: 'shake', size: Math.cbrt(b.vol), broke: true });
@@ -220,14 +229,23 @@ function chip(g, b, at, r, vx, vy, vz) {
   for (const q of hit) loosen(g, q, vx * .5 + rnd(18), vy * .3 + Math.random() * 25, vz * .5 + rnd(18));
   for (const q of b.chunks) if (!q.loose) g.moved.push(q); // it is drawn as pieces from now on
 }
-function fell(g, b, a, vx, vz, power) {  // slim ones tip over, wide ones crumble
+function fell(g, b, a, vx, vz, power, y = 0) {  // slim ones tip over, wide ones crumble. y: where it was hit
   const v = Math.hypot(vx, vz) || 1, ex = vx / v, ez = vz / v;
   if (g.held === b) { g.held = null; home(b); }
   count(g, b, a);
-  // shortcut: a tower only falls whole or crumbles whole, never breaks in the middle; revisit if that looks wrong
-  if (b.h < b.wide * 1.3 || b.count < b.chunks.length * .6) return shatter(g, b, 0, ex * Math.min(35, 8 + power), 0, ez * Math.min(35, 8 + power));
-  const edge = .8 * Math.max(...b.cols.map((c) => c.x * ex + c.z * ez), b.chunks[0].w / 2);
-  Object.assign(b, { state: 'tip', px: b.x + ex * edge, py: 0, pz: b.z + ez * edge, lx: ex * edge, ly: 0, lz: ez * edge, ax: ez, az: -ex, ang: 0, spin: .25 + Math.min(.7, power * .012) });
+  // hit high up, it snaps there; then only the width of the part above matters, not that of a broad base
+  const high = y - b.gy, cut = b.h > 35 && high > b.h * .25 ? Math.min(b.h * .7, high) : 0;
+  const upper = b.cols.filter((c) => c.top > cut), across = (k) => Math.max(...upper.map((c) => c[k])) - Math.min(...upper.map((c) => c[k])) + b.chunks[0].w;
+  if (b.h < (cut ? Math.max(across('x'), across('z')) : b.wide) * 1.3 || b.count < b.chunks.length * .6) return shatter(g, b, 0, ex * Math.min(35, 8 + power), 0, ez * Math.min(35, 8 + power));
+  let above = 0;
+  for (const q of b.chunks) if (!q.loose) { q.stump = q.ly < cut; if (!q.stump) above += q.vol; }
+  if (!above) {  // all of the top is gone already: the rest crumbles
+    for (const q of b.chunks) q.stump = false;
+    return shatter(g, b, 0, ex * 8, 0, ez * 8);
+  }
+  if (cut) { b.broken = true; b.vol = above; }
+  const edge = .8 * Math.max(...upper.map((c) => c.x * ex + c.z * ez), b.chunks[0].w / 2);
+  Object.assign(b, { state: 'tip', cut, px: b.x + ex * edge, py: b.gy + cut, pz: b.z + ez * edge, lx: ex * edge, ly: cut, lz: ez * edge, ax: ez, az: -ex, ang: 0, spin: .25 + Math.min(.7, power * .012) });
   g.dirty = true;
 }
 // a (moving) runs into b (standing). True if b gives way
@@ -238,19 +256,21 @@ function crash(g, a, b, at, vx, vy, vz) {
   g.events.push({ type: 'dust', x: px, y: py, z: pz, r: 10 + Math.cbrt(a.vol) * .5 }, { type: 'hit', size: Math.cbrt(Math.min(a.vol, b.vol)) });
   chip(g, b, { x: px, y: py, z: pz }, Math.cbrt(a.vol) * .5, vx, vy, vz);
   if (b.damage < TOUGH && b.count >= b.chunks.length * .6) return false;
-  fell(g, b, a, vx, vz, power);
+  fell(g, b, a, vx, vz, power, py);
   return true;
 }
 
 // ----- skills
-const goesOn = (b) => b.skill === 'dozer' || b.skill === 'roller';
+const goesOn = (b) => b.by.weapon === b && (b.skill === 'dozer' || b.skill === 'roller');
 const rests = (b) => b.skill === 'roller' ? Math.abs(Math.cos(b.ang)) * b.h / 2 + Math.abs(Math.sin(b.ang)) * b.wide / 2 : b.h / 2; // its middle, when it touches the ground
 function push(g, b, dt) {  // along the ground, slowing down
-  const v = Math.hypot(b.vx, b.vz), slow = v && Math.max(0, v - 16 * dt) / v;
-  b.vx *= slow; b.vz *= slow; b.px += b.vx * dt; b.pz += b.vz * dt;
+  const v = Math.hypot(b.vx, b.vz), slow = v && Math.max(0, v - 16 * dt) / v, here = landAt(g.land, b.px, b.pz);
+  b.vx = b.vx * slow - (landAt(g.land, b.px + 5, b.pz) - here) / 5 * GRAVITY * dt; // faster downhill
+  b.vz = b.vz * slow - (landAt(g.land, b.px, b.pz + 5) - here) / 5 * GRAVITY * dt;
+  b.px += b.vx * dt; b.pz += b.vz * dt;
   if (b.skill === 'roller') b.ang += v / (b.h / 2) * dt;
-  b.py = rests(b);
-  if (Math.random() < .5) g.events.push({ type: 'dust', x: b.px + rnd(b.wide / 2), y: 3, z: b.pz + rnd(b.wide / 2), r: 10 });
+  b.py = landAt(g.land, b.px, b.pz) + rests(b);
+  if (Math.random() < .5) g.events.push({ type: 'dust', x: b.px + rnd(b.wide / 2), y: here + 3, z: b.pz + rnd(b.wide / 2), r: 10 });
   if (v < 30 || Math.max(Math.abs(b.px), Math.abs(b.pz)) > g.off) shatter(g, b, .8, 0, 8, 0);
 }
 function spread(g, w, dt) {  // the ring of a shock wave passes over the buildings
@@ -279,8 +299,8 @@ function step(g, dt) {
     if (held.state === 'pull') {
       held.t += dt / pullTime(held);
       const t = Math.min(1, held.t), shake = .4 + t * 1.2;
-      held.px = held.x + rnd(shake); held.pz = held.z + rnd(shake); held.py = 8 * t * t;
-      if (Math.random() < .3) g.events.push({ type: 'dust', x: held.x + rnd(held.wide / 2), y: 2, z: held.z + rnd(held.wide / 2), r: 7 });
+      held.px = held.x + rnd(shake); held.pz = held.z + rnd(shake); held.py = held.gy + 8 * t * t;
+      if (Math.random() < .3) g.events.push({ type: 'dust', x: held.x + rnd(held.wide / 2), y: held.gy + 2, z: held.z + rnd(held.wide / 2), r: 7 });
       if (held.t >= 1) { held.state = 'held'; g.started = true; held.px = held.x; held.pz = held.z; g.dirty = true; g.events.push({ type: 'pulled', b: held }, { type: 'shake', size: Math.cbrt(held.vol) }); }
     } else {
       const k = 260 / (1 + Math.cbrt(held.vol) / 60), c = 2 * Math.sqrt(k);
@@ -296,13 +316,14 @@ function step(g, dt) {
       if (b.state === 'push') push(g, b, dt);
       else {
         b.vy -= GRAVITY * dt; b.px += b.vx * dt; b.py += b.vy * dt; b.pz += b.vz * dt; b.ang += b.spin * dt;
-        if (goesOn(b) && b.py < rests(b)) { b.state = 'push'; b.vy = b.spin = 0; b.py = rests(b); g.events.push({ type: 'hit', size: Math.cbrt(b.vol) }); }
+        const low = landAt(g.land, b.px, b.pz) + rests(b);
+        if (goesOn(b) && b.py < low) { b.state = 'push'; b.vy = b.spin = 0; b.py = low; g.events.push({ type: 'hit', size: Math.cbrt(b.vol) }); }
       }
       for (const q of b.chunks) {
         if (b.state !== 'fly' && b.state !== 'push') break;
-        if (q.loose) continue;
+        if (q.loose || q.stump) continue;
         place(b, q.lx, q.ly, q.lz, at);
-        if (!goesOn(b) && at.y < q.h * .3) { shatter(g, b, .55, 0, 14, 0); break; }
+        if (!goesOn(b) && at.y < landAt(g.land, at.x, at.z) + q.h * .3) { shatter(g, b, .55, 0, 14, 0); break; }
         if (g.dirty) mapStanding(g);
         const o = standingAt(g, at.x, at.y, at.z);
         if (!o) continue;
@@ -317,10 +338,16 @@ function step(g, dt) {
         if (!gave || Math.hypot(b.vx, b.vz) < 45) shatter(g, b, gave ? .8 : .3, 0, 8, 0);
       }
     } else if (b.state === 'tip') {
-      b.spin += 2.2 * GRAVITY / b.h * Math.sin(b.ang + .06) * dt; b.ang += b.spin * dt;
+      b.spin += 2.2 * GRAVITY / (b.h - b.cut) * Math.sin(b.ang + .06) * dt; b.ang += b.spin * dt;
+      if (b.cut && b.ang > .5) {  // the top slides off its stump and falls freely
+        const mid = (b.cut + b.h) / 2;
+        velocity(b, place(b, 0, mid, 0, at), sp);
+        Object.assign(b, { state: 'fly', px: at.x, py: at.y, pz: at.z, lx: 0, ly: mid, lz: 0, vx: sp.x, vy: sp.y, vz: sp.z });
+        continue;
+      }
       for (const q of b.chunks) {
         if (b.state !== 'tip') break;
-        if (q.loose) continue;
+        if (q.loose || q.stump) continue;
         place(b, q.lx, q.ly, q.lz, at);
         if (g.dirty) mapStanding(g);
         const o = standingAt(g, at.x, at.y, at.z);
@@ -339,12 +366,12 @@ function step(g, dt) {
   let n = 0;
   for (const q of g.active) {
     q.vy -= GRAVITY * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt; q.ang += q.spin * dt;
-    const cell = cellAt(g, q.x, q.z), floor = (cell < 0 ? 0 : g.pile[cell]) + q.h * .35;
+    const cell = cellAt(g, q.x, q.z), floor = landAt(g.land, q.x, q.z) + (cell < 0 ? 0 : g.pile[cell]) + q.h * .35;
     const o = standingAt(g, q.x, q.y, q.z);
     if (o && o !== q.b && o !== q.last) {  // each piece hurts a building once
       q.last = o;
       o.damage += .5 * q.vol * Math.hypot(q.vx, q.vy, q.vz) / o.vol;
-      if (o.damage >= TOUGH) { fell(g, o, q.b, q.vx, q.vz, 5); if (g.dirty) mapStanding(g); }
+      if (o.damage >= TOUGH) { fell(g, o, q.b, q.vx, q.vz, 5, q.y); if (g.dirty) mapStanding(g); }
       else { q.vx *= -.3; q.vz *= -.3; }
     }
     let rest = false;
@@ -424,15 +451,27 @@ function geometry(pos, nor, uv, col) {
   return g;
 }
 
-const WALLS = [0xe8e2d6, 0xd3d8da, 0xcbbfae, 0xf2eee6, 0xb7c2c8, 0xd9b9a0, 0xc4cbbd].map((c) => new THREE.Color(c)), GLASS = new THREE.Color(0x9cc0d4), SPECIAL = new THREE.Color(0xffc21a);
-const colorOf = (b, i) => SKILLS[b.n] ? SPECIAL : b.h > 900 ? GLASS : WALLS[(i * 7 + b.h) % WALLS.length];
+const WALLS = [0xe8e2d6, 0xd3d8da, 0xcbbfae, 0xf2eee6, 0xb7c2c8, 0xd9b9a0, 0xc4cbbd].map((c) => new THREE.Color(c)), GLASS = new THREE.Color(0x9cc0d4), CONCRETE = new THREE.Color(0xc9ccca), SPECIAL = new THREE.Color(0xffc21a);
+// The photos are taken in blue shade and include the windows. Take the blue cast out (so that the average building
+// is grey: the sun is warm enough), then make them brighter and the differences stronger. Towers get some blue: glass
+const cast = [0, 1].map((part) => {
+  const sum = [0, 0, 0];
+  for (const b of city.b) if (b.c) [16, 8, 0].forEach((s, i) => { sum[i] += b.c[part] >> s & 255; });
+  const grey = (sum[0] + sum[1] + sum[2]) / 3;
+  return [1.01, 1, .99].map((warm, i) => grey / sum[i] * warm / 255);
+});
+const lively = (hex, part) => {
+  const c = new THREE.Color().setRGB(...[16, 8, 0].map((s, i) => Math.min(1, (hex >> s & 255) * cast[part][i])), THREE.SRGBColorSpace), k = c.getHSL({}, THREE.SRGBColorSpace);
+  return c.setHSL(k.h, Math.min(.6, k.s * 2.6), Math.min(.93, .45 + k.l * .75), THREE.SRGBColorSpace);
+};
+const colorOf = (b, i, part = 0) => SKILLS[b.n] ? SPECIAL : b.c ? lively(b.c[part], part).lerp(GLASS, b.h > 900 && !part ? .55 : 0) : b.u ? CONCRETE : b.h > 900 ? GLASS : WALLS[(i * 7 + b.h) % WALLS.length];
 const shapes = city.b.map((b, i) => {
-  const pos = [], nor = [], uv = [], col = [], wall = colorOf(b, i), roof = wall.clone().multiplyScalar(.78);
+  const pos = [], nor = [], uv = [], col = [], wall = colorOf(b, i), roof = b.c && !SKILLS[b.n] ? colorOf(b, i, 1) : wall.clone().multiplyScalar(.78);
   for (const rings of b.p) triangles(rings.map(points3), (p, q, r, n) => {
     const up = Math.abs(n.y) > .5, l = Math.hypot(n.x, n.z) || 1;
     for (const v of [p, q, r]) {
       pos.push(v.x, v.y, v.z); nor.push(n.x, n.y, n.z);
-      up ? uv.push(.01, .01) : uv.push((v.x * -n.z + v.z * n.x) / l / TILE, v.y / TILE);
+      up || b.u ? uv.push(.01, .01) : uv.push((v.x * -n.z + v.z * n.x) / l / TILE, v.y / TILE);
       col.push(...(up ? roof : wall).toArray());
     }
   });
@@ -445,16 +484,34 @@ whole.frustumCulled = whole.perObjectFrustumCulled = whole.sortObjects = false;
 for (const s of shapes) whole.addInstance(whole.addGeometry(s));
 scene.add(whole);
 
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0xa9aba3 }));
-ground.receiveShadow = true;
-scene.add(ground);
+// The ground follows the real land. Its outer edge is stretched far out, into the haze
 {
-  const pos = [], nor = [];
-  for (const r of city.roads) triangles(r.map(points2), (a, b, c, n) => { for (const v of n.y > 0 ? [a, b, c] : [a, c, b]) { pos.push(v.x, .15, v.z); nor.push(0, 1, 0); } });
-  const roads = new THREE.Mesh(geometry(pos, nor), new THREE.MeshLambertMaterial({ color: 0x646b73, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
-  roads.receiveShadow = true;
-  scene.add(roads);
+  const { n, far, step } = city.land, shape = new THREE.PlaneGeometry(1, 1, n - 1, n - 1).rotateX(-Math.PI / 2), p = shape.attributes.position;
+  for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) {
+    const out = (v) => v === 0 ? -3000 : v === n - 1 ? 3000 : v * step - far;
+    p.setXYZ(k * n + i, out(i), city.land.h[k * n + i] / 10, out(k));
+  }
+  shape.computeVertexNormals();
+  const ground = new THREE.Mesh(shape, new THREE.MeshLambertMaterial({ color: 0xa9aba3 }));
+  ground.receiveShadow = true;
+  scene.add(ground);
 }
+function lay(shapes, color, lift, rank) {  // roads and pavements lie on the land: cut them small enough to follow it
+  const pos = [], nor = [];
+  const cut = (a, b, c) => {
+    const ab = a.distanceToSquared(b), bc = b.distanceToSquared(c), ca = c.distanceToSquared(a), most = Math.max(ab, bc, ca);
+    if (most > 144) {
+      const [p, q, r] = most === ab ? [a, b, c] : most === bc ? [b, c, a] : [c, a, b], m = p.clone().add(q).multiplyScalar(.5);
+      cut(p, m, r); cut(m, q, r);
+    } else for (const v of [a, b, c]) { pos.push(v.x, landAt(city.land, v.x, v.z) + lift, v.z); nor.push(0, 1, 0); }
+  };
+  for (const r of shapes) triangles(r.map(points2), (a, b, c, n) => n.y > 0 ? cut(a, b, c) : cut(a, c, b));
+  const m = new THREE.Mesh(geometry(pos, nor), new THREE.MeshLambertMaterial({ color, polygonOffset: true, polygonOffsetFactor: -rank, polygonOffsetUnits: -rank }));
+  m.receiveShadow = true;
+  scene.add(m);
+}
+lay(city.roads, 0x5f666e, .3, 2);
+lay(city.walks, 0x9a9a94, .4, 4);
 
 // Broken buildings are drawn as boxes. A piece gets its box the first time it is drawn
 let game = newGame(city);
@@ -472,7 +529,7 @@ scene.add(holes);
 
 // Shock waves: a flat ring that grows
 const ring = new THREE.Mesh(new THREE.RingGeometry(.86, 1, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xfff3c4, transparent: true, depthWrite: false, depthTest: false })); // drawn over the buildings, or they would hide it
-ring.position.y = 4; ring.renderOrder = 9;
+ring.renderOrder = 9;
 scene.add(ring);
 
 // Dust: soft round points
@@ -488,15 +545,15 @@ dust.frustumCulled = false;
 scene.add(dust);
 
 // ----- camera
-const view = { x: 10, z: 0, yaw: -.45, tilt: .85, far: innerWidth < innerHeight ? 900 : 640 };
+const view = innerWidth < innerHeight ? { x: -55, z: 10, yaw: -.45, tilt: .85, far: 1000 } : { x: 10, z: 0, yaw: -.45, tilt: .85, far: 640 };
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let shake = 0, slow = 0;
 function aim() {
   view.x = Math.max(-300, Math.min(300, view.x)); view.z = Math.max(-300, Math.min(300, view.z));
   view.far = Math.max(180, Math.min(1100, view.far)); view.tilt = Math.max(.35, Math.min(1.45, view.tilt));
   const c = Math.cos(view.tilt) * view.far, j = calm ? 0 : shake;
-  camera.position.set(view.x + Math.sin(view.yaw) * c + rnd(j), 20 + Math.sin(view.tilt) * view.far + rnd(j), view.z + Math.cos(view.yaw) * c + rnd(j));
-  camera.lookAt(view.x, 20, view.z);
+  camera.position.set(view.x + Math.sin(view.yaw) * c + rnd(j), 30 + Math.sin(view.tilt) * view.far + rnd(j), view.z + Math.cos(view.yaw) * c + rnd(j));
+  camera.lookAt(view.x, 30, view.z);
   camera.updateMatrixWorld();
 }
 let sharp = Math.min(devicePixelRatio, 2);
@@ -525,7 +582,7 @@ const fingers = new Map();
 let mode = '', trail = [], since = 0, startX = 0, startY = 0, two = null;
 const pair = () => { const [a, b] = fingers.values(); return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) || 1, r: Math.atan2(b.y - a.y, b.x - a.x) }; };
 function slide(x0, y0, x1, y1) {
-  const a = onPlane(x0, y0, 0)?.clone(), b = onPlane(x1, y1, 0);
+  const a = onPlane(x0, y0, 12)?.clone(), b = onPlane(x1, y1, 12);
   if (!a || !b || a.distanceTo(b) > view.far) return;
   view.x += a.x - b.x; view.z += a.z - b.z; aim();
 }
@@ -665,14 +722,18 @@ function drawBox(q) {
     boxes.instanceColor.needsUpdate = true;
   }
   const b = q.b, s = q.loose ? q : b;
-  if (q.loose) O.set(q.x, q.y, q.z); else place(b, q.lx, q.ly, q.lz, O);
+  if (q.loose) O.set(q.x, q.y, q.z); else pieceAt(b, q, O);
   AX.set(s.ax, 0, s.az);
-  boxes.setMatrixAt(q.box, M.compose(O, Q.setFromAxisAngle(AX, s.ang), S.set(q.w * .97, q.h * .97, q.w * .97)));
+  boxes.setMatrixAt(q.box, M.compose(O, Q.setFromAxisAngle(AX, q.stump && !q.loose ? 0 : s.ang), S.set(q.w * .97, q.h * .97, q.w * .97)));
 }
 function digHole(b) {
-  const shape = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), m = new THREE.InstancedMesh(shape, earth, b.cols.length);
+  const cols = b.cols.filter((c) => c.under < 2); // nothing to dig up under a bridge
+  const shape = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), m = new THREE.InstancedMesh(shape, earth, cols.length);
   // b.x and b.z change once it flies, so take the drawn city's own numbers
-  b.cols.forEach((c, i) => m.setMatrixAt(i, M.makeScale(b.chunks[0].w * 1.05, 1, b.chunks[0].w * 1.05).setPosition(city.b[b.i].x / 10 + c.x, .3, city.b[b.i].z / 10 + c.z)));
+  cols.forEach((c, i) => {
+    const x = city.b[b.i].x / 10 + c.x, z = city.b[b.i].z / 10 + c.z;
+    m.setMatrixAt(i, M.makeScale(b.chunks[0].w * 1.05, 1, b.chunks[0].w * 1.05).setPosition(x, landAt(city.land, x, z) + .7, z));
+  });
   m.receiveShadow = true;
   holes.add(m);
 }
@@ -709,9 +770,9 @@ function draw(dt) {
   const w = game.waves.at(-1);
   ring.visible = !!w;
   if (w) {
-    ring.position.x = w.x; ring.position.z = w.z; ring.scale.setScalar(Math.max(1, w.r)); ring.material.opacity = .85 * (1 - w.r / WAVE);
+    ring.position.set(w.x, w.y + 4, w.z); ring.scale.setScalar(Math.max(1, w.r)); ring.material.opacity = .85 * (1 - w.r / WAVE);
     const a = rnd(Math.PI); // three puffs a frame, evenly round the ring
-    for (let i = 0; i < 3; i++) react({ type: 'dust', x: w.x + Math.cos(a + i * 2.1) * w.r, y: 6, z: w.z + Math.sin(a + i * 2.1) * w.r, r: 12 });
+    for (let i = 0; i < 3; i++) react({ type: 'dust', x: w.x + Math.cos(a + i * 2.1) * w.r, y: w.y + 6, z: w.z + Math.sin(a + i * 2.1) * w.r, r: 12 });
   }
   puffs.forEach((p, i) => {
     p.age += dt / p.life;
@@ -847,7 +908,7 @@ function loop(now) {
   for (; owed >= 1 / 60; owed -= 1 / 60) step(game, 1 / 60);
   draw(dt);
   board();
-  if (real < .5) { frames++; spent += real; } // longer gaps mean the page was in the background
+  if (real < .5 && now > 4000) { frames++; spent += real; } // longer gaps mean the page was in the background; the first seconds are always slow
   if (spent > 1) {
     const fps = frames / spent;
     if (!meter.hidden) meter.textContent = `${fps.toFixed(0)} fps  画質 ${sharp.toFixed(2)}  破片 ${game.active.length}`;

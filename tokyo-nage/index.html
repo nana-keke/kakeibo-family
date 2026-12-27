@@ -682,14 +682,37 @@ function makeSound(ctx) {
   const rumble = ctx.createBufferSource(), low = ctx.createBiquadFilter(), level = ctx.createGain();
   rumble.buffer = hiss; rumble.loop = true; low.type = 'lowpass'; low.frequency.value = 320; level.gain.value = 0;
   rumble.connect(low).connect(level).connect(out); rumble.start();
+  // a collision is a dozen overlapping noises, too many to make live in a chain: mix it once per size, then play it back
+  const booms = [];
+  let crowd = 0, crowdAt = 0; // how many collisions are still ringing, roughly
+  async function boom(k, i) {
+    const c = new OfflineAudioContext(1, ctx.sampleRate * 2.8, ctx.sampleRate), press = c.createDynamicsCompressor();
+    press.threshold.value = -16; press.ratio.value = 14; press.attack.value = .002; press.release.value = .18;
+    press.connect(c.destination);
+    const burst = (t, type, from, to, len, vol, attack, q) => {
+      const n = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+      n.buffer = hiss; n.loop = true; f.type = type; f.Q.value = q;
+      f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(to, t + len);
+      g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(.0001, t + len);
+      n.connect(f).connect(g).connect(press); n.start(t, Math.random() * 1.9); n.stop(t + len);
+    };
+    burst(0, 'highpass', 1200, 800, .04, .6, .001, 1); burst(0, 'lowpass', 3000, 260, .5 + .5 * k, 1.1, .012, .3);
+    for (let j = 0; j < 4 + 5 * k; j++) burst(.08 + j * .13 + Math.random() * .08, 'lowpass', 900 + Math.random() * 700, 160, .5 + .6 * k, .8 * (1 - j / 11), .07, .3);
+    booms[i] = await c.startRendering();
+  }
+  const ready = Promise.all([.1, .4, .7, 1].map(boom)).catch(() => {}); // without it, play on with the other sounds
   return {
+    ready,
     pull(v) { level.gain.setTargetAtTime(v * .3, ctx.currentTime, .05); low.frequency.setTargetAtTime(220 + v * 380, ctx.currentTime, .05); },
     pulled(size) { const t = ctx.currentTime, k = Math.min(1, size / 90); tone(t, 260 - 90 * k, 45, .35 + .3 * k, .8); noise(t, 'lowpass', 2600, 250, .3 + .4 * k, .8); noise(t, 'bandpass', 1000, 380, .4 + .4 * k, 1.6); },
     thrown(size) { const t = ctx.currentTime, k = Math.min(1, size / 90); noise(t, 'bandpass', 1100 - 600 * k, 260, .4 + .4 * k, .7, .09); },
     hit(size) {
-      if (!free('hit', .05)) return;
-      const t = ctx.currentTime, k = Math.min(1, size / 70);
-      tone(t, 240 - 110 * k, 38, .25 + .6 * k, .6 + .4 * k); noise(t, 'lowpass', 3800 - 1200 * k, 200, .18 + .5 * k, .5 + .4 * k); noise(t, 'bandpass', 1500 - 600 * k, 380, .22 + .6 * k, 1.1 + 1.6 * k); noise(t, 'highpass', 2600, 4200, .05, .3);
+      const k = Math.min(1, size / 70), b = booms[Math.round(k * 3)];
+      if (!b || !free('hit', .05)) return;
+      const t = ctx.currentTime, n = ctx.createBufferSource(), g = ctx.createGain();
+      n.buffer = b; n.playbackRate.value = .92 + Math.random() * .16; crowd = 1 + crowd * Math.exp((crowdAt - t) / .8); crowdAt = t;
+      g.gain.value = (.6 + .6 * k) / crowd ** .3; // the first one lands in full, a long chain does not clip
+      n.connect(g).connect(out); start(n, t, 3);
     },
     fall(size) {
       if (!free('fall', .08)) return;

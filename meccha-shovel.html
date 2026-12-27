@@ -36,6 +36,7 @@ if (!localStorage.getItem('meccha-shovel-auth') && new URLSearchParams(location.
   .go:active, #stages button:active { transform: translateY(3px); }
   .go.second { margin-top: 14px; min-height: 60px; font-size: 22px; background: #f4f2ec; box-shadow: inset 0 -4px 0 #b9b5aa, 0 8px 20px #0006; }
   .go.second svg { width: 24px; height: 24px; }
+  #credit { margin: 14px 0 0; font-size: 13px; text-shadow: 0 1px 4px #000; }
   #startText { margin: auto 0 0; font-size: 26px; text-shadow: 0 2px 6px #000a; }
   #stages { pointer-events: auto; margin-top: auto; display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; width: min(100%, 440px); }
   #stages button { min-height: 64px; border-radius: 16px; font-size: 30px; color: #1b1c1e; background: #f4ab1c; box-shadow: inset 0 2px 0 #ffd98a, inset 0 -5px 0 #b87608, 0 8px 20px #0006; }
@@ -57,6 +58,7 @@ if (!localStorage.getItem('meccha-shovel-auth') && new URLSearchParams(location.
   <h1><span class="big">めっちゃ</span><span class="sub">ショベルカー</span></h1>
   <p id="startText">じゅんびちゅう</p>
   <div id="stages" hidden></div>
+  <p id="credit">こえ VOICEVOX:四国めたん</p>
 </div>
 <div id="goalPanel" class="panel" hidden><h2 id="goal"></h2></div>
 <div id="clear" class="panel" hidden>
@@ -67,6 +69,7 @@ if (!localStorage.getItem('meccha-shovel-auth') && new URLSearchParams(location.
 <button id="mute" aria-label="おとを けす" aria-pressed="false"><svg viewBox="0 0 40 40" aria-hidden="true" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
   <path d="M5 15H12L21 7V33L12 25H5Z" fill="#fff"/><path class="on" d="M27 14Q31 20 27 26M32 9Q39 20 32 31"/><path class="off" d="M28 15 37 25M37 15 28 25"/></svg></button>
 
+<script defer src="meccha-shovel-koe.js"></script>
 <script type="module" onerror="document.getElementById('startText').textContent='ネットに つないでね'">
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -1096,6 +1099,7 @@ function wakeAudio() {
     engine = { freq: o.frequency, gain: g.gain, tone: f.frequency, rough: rough.gain };
     const h = audio.createOscillator(), hg = audio.createGain(); h.type = 'triangle'; h.frequency.value = 300; hg.gain.value = 0; h.connect(hg).connect(master); h.start(); whine = { freq: h.frequency, gain: hg.gain };
     stream = loop('bandpass', 700);
+    startMusic().catch(() => {}); // no music is no reason to stop
   }
   if (audio.state !== 'running') audio.resume().catch(() => {});
 }
@@ -1121,6 +1125,62 @@ const cries = {
   monkey() { for (let i = 0; i < 5; i++) note(700, 1250, 0.5 + i * 0.22, 0.15, 0.07, 'sawtooth'); }, potato() { cries.monkey(); },
   dino() { note(170, 55, 1.6, 1.6, 0.3, 'sawtooth'); burst(420, 1.6, 1.5, 0.6); }, trees() { chime(); },
 };
+
+// ---------- Voice guide (VOICEVOX:四国めたん). After changing a line here, run make_koe.py ----------
+const LINES = {
+  hint: '指のところを、押してね！', flow: 'お水が、流れてきたよ！', clear: 'やったね！クリア！', last: '全部クリア！すごいね！',
+  ducks: { go: 'カモさんの道を、掘ろう！', show: 'カモさんたちが、お池に来たよ！' },
+  bus: { go: 'バスの道を、開けよう！', show: 'バスが、通れるよ！' },
+  potato: { go: 'お芋を、掘ろう！', found: 'お芋、見つけた！', show: 'お芋が、いっぱいだね！' },
+  boat: { go: 'ボートの道を、掘ろう！', show: 'くまさんのボートが、来たよ！' },
+  dino: { go: '恐竜の骨を、探そう！', found: '骨、見つけた！', show: '恐竜さんが、歩いたよ！' },
+  fire: { go: '道の穴を、埋めよう！', found: '穴が、埋まったね！', show: '消防車が、通れるよ！' },
+  monkey: { go: '温泉を、掘り当てよう！', found: '温泉が、出たよ！', show: 'おさるさんも、気持ちいいね！' },
+  trees: { go: '桜の木を、植えよう！', found: '木を、植えたよ！', show: '桜が、満開だね！' },
+  train: { go: '電車の雪を、どけよう！', show: '電車が、来たよ！' },
+  castle: { go: 'お城のお堀を、掘ろう！', show: 'お城と花火、きれいだね！' },
+};
+let voices = null, voiceEnd = 0, turn = 0, nagAt = 0;
+function hush() { turn++; voiceEnd = 0; voices?.disconnect(); voices = null; if (tune) { tune.cancelScheduledValues(0); tune.setTargetAtTime(TUNE, audio.currentTime, 0.3); } }
+// A line that cannot wait is dropped while another one is being spoken
+async function say(text, delay = 0, wait = false) {
+  const clip = window.KOE?.[text];
+  if (!audio || !clip || !wait && audio.currentTime < voiceEnd) return;
+  const mine = turn;
+  try {
+    const sound = await audio.decodeAudioData(Uint8Array.from(atob(clip), (c) => c.charCodeAt(0)).buffer);
+    if (mine !== turn) return;
+    if (!voices) { voices = audio.createGain(); voices.gain.value = VOICE; voices.connect(master); }
+    const at = Math.max(audio.currentTime + delay, voiceEnd + 0.15), s = audio.createBufferSource();
+    s.buffer = sound; s.connect(voices); s.start(at); voiceEnd = at + sound.duration;
+    tune?.setTargetAtTime(TUNE * 0.35, at, 0.1); tune?.setTargetAtTime(TUNE, voiceEnd, 0.5); // the music steps back for the voice
+  } catch { /* the game goes on without the voice */ }
+}
+
+// ---------- Music: a slow waltz of our own, plucked strings under a soft flute, drawn once and looped ----------
+const TUNE = 0.7, VOICE = 2.2, BEAT = 0.72;
+let tune = null;
+async function startMusic() {
+  // Two eight-bar halves: chord notes, then melody as [note, beats] (MIDI numbers, 0 is a rest)
+  const F = [41, 57, 60, 65], C = [48, 55, 60, 64], B = [46, 58, 62, 65], D = [50, 57, 62, 65], G = [43, 58, 62, 67];
+  const chords = [F, C, D, B, F, D, G, C, B, F, G, D, B, C, F, F];
+  const melody = [[69, 2], [72, 1], [67, 2], [0, 1], [65, 1], [67, 1], [69, 1], [62, 3], [60, 1], [65, 1], [69, 1], [69, 2], [65, 1], [67, 3], [0, 3],
+    [74, 2], [72, 1], [69, 2], [65, 1], [67, 1], [69, 1], [70, 1], [69, 3], [65, 1], [67, 1], [70, 1], [69, 1], [67, 1], [64, 1], [65, 3], [0, 3]];
+  const rate = 22050, length = chords.length * 3 * BEAT, off = new OfflineAudioContext(1, Math.round(length * rate), rate);
+  const tone = (midi, at, hold, volume, type, attack) => {
+    const o = off.createOscillator(), g = off.createGain(); o.type = type; o.frequency.value = 440 * 2 ** ((midi - 69) / 12);
+    g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(volume, at + attack); g.gain.exponentialRampToValueAtTime(0.0001, at + hold);
+    o.connect(g).connect(off.destination); o.start(at); o.stop(at + hold);
+  };
+  chords.forEach((c, bar) => [0, 1, 1.5, 2, 2.5].forEach((beat, i) => {
+    const at = (bar * 3 + beat) * BEAT, end = length - at; // nothing rings past the seam
+    tone(c[[0, 1, 2, 3, 2][i]], at, Math.min(end, i ? 1.3 : 2), i ? 0.13 : 0.24, 'triangle', 0.008);
+  }));
+  let beat = 0;
+  for (const [midi, beats] of melody) { if (midi) { const at = beat * BEAT, hold = beats * BEAT * 1.05; tone(midi, at, hold, 0.2, 'sine', 0.07); tone(midi + 12, at, hold, 0.03, 'sine', 0.05); } beat += beats; }
+  const s = audio.createBufferSource(), g = audio.createGain(); s.buffer = await off.startRendering(); s.loop = true;
+  g.gain.value = TUNE; s.connect(g).connect(master); s.start(); tune = g.gain;
+}
 let beepAt = 0, chirpAt = 4;
 function mixSound() {
   if (!audio || !playing && !engine) return;
@@ -1130,6 +1190,8 @@ function mixSound() {
   const running = game.flowing && game.phase !== 'clear' ? smooth(0.6, 0.1, game.pondDepth) : 0; set(stream.gain, 0.02 + running * 0.2);
   if (game.truck.state === 'in' && now > beepAt) { beepAt = now + 0.9; note(1150, 1150, 0, 0.4, 0.035, 'square'); }
   if (now > chirpAt) { chirpAt = now + rand(4, 11); for (let i = 0; i < 4; i++) note(rand(2600, 3400), rand(3000, 4200), i * 0.13, 0.09, 0.014); }
+  if (!playing || game.phase !== 'dig' || game.action !== 'idle' || game.idle < 5) nagAt = 0; // the pointing hand is out from 3 s on
+  else if (now > nagAt) { nagAt = now + 15; say(LINES.hint); }
 }
 
 // ---------- What happens on each event ----------
@@ -1139,11 +1201,11 @@ const effects = {
   lift() { const p = tip(game); fling(p.x, p.y + 0.4, p.z, 26, 0.6, 0.8); burst(600, 0, 0.5, 0.3); settleItems(grass, wasDug); settleItems(stones, wasDug); settleItems(lime, wasDug); settleItems(cones, wasDug); },
   dump() { shake = 0.12; burst(240, 0, 0.9, 0.8); burst(1300, 0, 0.7, 0.2); for (let i = 0; i < 4; i++) puff(game.dumpAt.x + rand(-0.8, 0.8), game.dumpAt === BED ? 2.3 : 0.5, game.dumpAt.z + rand(-0.5, 0.5), 1.7, 0xc2aa86, 0.5); },
   truckOut() { horn(233, 294); }, truckIn() {},
-  flow() { note(392, 392, 0, 0.5, 0.08, 'triangle'); note(587, 587, 0.18, 0.7, 0.08, 'triangle'); },
-  found() { chime(); },
-  show() { cries[game.stage.show](); [523, 659, 784].forEach((f, i) => note(f, f, i * 0.16, 0.6, 0.09, 'triangle')); },
+  flow() { note(392, 392, 0, 0.5, 0.08, 'triangle'); note(587, 587, 0.18, 0.7, 0.08, 'triangle'); if (!game.stage.spring) say(LINES.flow, 0.4); },
+  found() { chime(); say(LINES[game.stage.show].found, 0.3); },
+  show() { cries[game.stage.show](); [523, 659, 784].forEach((f, i) => note(f, f, i * 0.16, 0.6, 0.09, 'triangle')); say(LINES[game.stage.show].show, 0.9, true); },
   clear() {
-    [523, 659, 784, 1047].forEach((f, i) => note(f, f, i * 0.15, i === 3 ? 1.4 : 0.4, 0.13, 'triangle')); horn(370, 466); cheer = 3;
+    [523, 659, 784, 1047].forEach((f, i) => note(f, f, i * 0.15, i === 3 ? 1.4 : 0.4, 0.13, 'triangle')); horn(370, 466); cheer = 3; say(game.number + 1 < STAGES.length ? LINES.clear : LINES.last, 0.9, true);
     $('clearName').textContent = `ステージ${game.number + 1}`; $('next').textContent = game.number + 1 < STAGES.length ? 'つぎへ' : 'さいしょへ'; $('clear').hidden = false; $('goalPanel').hidden = true;
     againTimer = setTimeout(() => { $('next').hidden = $('again').hidden = false; $('next').focus({ preventScroll: true }); }, 1500); // late, so that a tapping finger does not skip the ending
   },
@@ -1242,9 +1304,9 @@ function begin(number) {
   dress();
   $('title').hidden = $('clear').hidden = $('next').hidden = $('again').hidden = true;
   $('goal').textContent = game.stage.goal; $('goalPanel').hidden = false; goalTimer = setTimeout(() => { $('goalPanel').hidden = true; }, 5000);
-  burst(120, 0, 0.7, 0.5);
+  burst(120, 0, 0.7, 0.5); hush(); say(LINES[game.stage.show].go, 0.5);
 }
-function toTitle() { begin(0); playing = false; clearTimeout(goalTimer); $('goalPanel').hidden = true; $('title').hidden = false; }
+function toTitle() { begin(0); hush(); playing = false; clearTimeout(goalTimer); $('goalPanel').hidden = true; $('title').hidden = false; }
 let goalTimer = 0;
 for (const m of [boulders, reeds, farReeds]) settleItems(m, null);
 dress();

@@ -26,17 +26,23 @@ if (!localStorage.getItem('meccha-shovel-auth') && new URLSearchParams(location.
   #mute[aria-pressed="false"] .off, #mute[aria-pressed="true"] .on { display: none; }
   .panel { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; pointer-events: none;
     padding: calc(84px + env(safe-area-inset-top)) 16px calc(36px + env(safe-area-inset-bottom)); }
-  .panel[hidden], .go[hidden], #hand[hidden] { display: none; }
+  .panel[hidden], .go[hidden], #stages[hidden], #startText[hidden], #hand[hidden] { display: none; }
   h1, h2 { margin: 0; text-align: center; line-height: 1.08; letter-spacing: -0.02em; text-shadow: 0 2px 3px #0009, 0 6px 26px #0008; }
   h1 .big { display: block; font-size: min(23vw, 15vh, 128px); }
   h1 .sub { display: block; font-size: min(12.6vw, 8.2vh, 70px); }
   h2 { font-size: min(12vw, 9vh, 68px); }
   .go { pointer-events: auto; margin-top: auto; min-height: 84px; padding: 0 38px; border-radius: 18px; font-size: 30px; color: #1b1c1e; background: #f4ab1c;
     box-shadow: inset 0 2px 0 #ffd98a, inset 0 -5px 0 #b87608, 0 10px 26px #0007; display: flex; align-items: center; gap: 14px; }
-  .go:active { transform: translateY(3px); }
+  .go:active, #stages button:active { transform: translateY(3px); }
+  .go.second { margin-top: 14px; min-height: 60px; font-size: 22px; background: #f4f2ec; box-shadow: inset 0 -4px 0 #b9b5aa, 0 8px 20px #0006; }
+  .go.second svg { width: 24px; height: 24px; }
+  #startText { margin: auto 0 0; font-size: 26px; text-shadow: 0 2px 6px #000a; }
+  #stages { pointer-events: auto; margin-top: auto; display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; width: min(100%, 440px); }
+  #stages button { min-height: 64px; border-radius: 16px; font-size: 30px; color: #1b1c1e; background: #f4ab1c; box-shadow: inset 0 2px 0 #ffd98a, inset 0 -5px 0 #b87608, 0 8px 20px #0006; }
+  #goal { font-size: min(7vw, 9vh, 44px); }
   .go svg { width: 34px; height: 34px; }
   #hand { position: fixed; left: 0; top: 0; width: 74px; pointer-events: none; filter: drop-shadow(0 5px 6px #0008); }
-  @media (max-height: 480px) { .panel { padding-top: 22px; padding-bottom: 18px; } .go { min-height: 64px; font-size: 24px; } }
+  @media (max-height: 480px) { .panel { padding-top: 22px; padding-bottom: 18px; } .go { min-height: 64px; font-size: 24px; } #stages button { min-height: 56px; } .go.second { margin-top: 8px; min-height: 56px; } }
 </style>
 <script type="importmap">
 { "imports": {
@@ -49,11 +55,14 @@ if (!localStorage.getItem('meccha-shovel-auth') && new URLSearchParams(location.
 <svg id="hand" viewBox="0 0 60 70" hidden aria-hidden="true"><path d="M17 40V11a6 6 0 0 1 12 0v18l17 4c6 1.500 8 5 7 11l-3 21H24L11 48c-4-6 1-11 6-8Z" fill="#fff" stroke="#1b1c1e" stroke-width="3" stroke-linejoin="round"/></svg>
 <div id="title" class="panel">
   <h1><span class="big">めっちゃ</span><span class="sub">ショベルカー</span></h1>
-  <button id="start" class="go" disabled><span id="startText">じゅんびちゅう</span></button>
+  <p id="startText">じゅんびちゅう</p>
+  <div id="stages" hidden></div>
 </div>
+<div id="goalPanel" class="panel" hidden><h2 id="goal"></h2></div>
 <div id="clear" class="panel" hidden>
-  <h2>ステージ1<br>クリア！</h2>
-  <button id="again" class="go" hidden><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M33 20A13 13 0 1 1 28 9.500" fill="none" stroke="#1b1c1e" stroke-width="6" stroke-linecap="round"/><path d="M22 11 35 13 33 1Z" fill="#1b1c1e"/></svg>もういっかい</button>
+  <h2><span id="clearName"></span><br>クリア！</h2>
+  <button id="next" class="go" hidden></button>
+  <button id="again" class="go second" hidden><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M33 20A13 13 0 1 1 28 9.500" fill="none" stroke="#1b1c1e" stroke-width="6" stroke-linecap="round"/><path d="M22 11 35 13 33 1Z" fill="#1b1c1e"/></svg>もういっかい</button>
 </div>
 <button id="mute" aria-label="おとを けす" aria-pressed="false"><svg viewBox="0 0 40 40" aria-hidden="true" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
   <path d="M5 15H12L21 7V33L12 25H5Z" fill="#fff"/><path class="on" d="M27 14Q31 20 27 26M32 9Q39 20 32 31"/><path class="off" d="M28 15 37 25M37 15 28 25"/></svg></button>
@@ -67,28 +76,64 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 // Metres. y is up; the machine stands at the right, the trench runs along z from the pond (near) to the river (far).
 const CELL = 0.25, NX = 113, NZ = 129, X0 = -14, Z0 = -18;
 const WATER = -0.3;
-const LINE = { x: -2.2, near: 4.7, far: -7 };
+const INLET = -2.2; // every channel leaves the river near this x
 const MACHINE = { x: 3, z: -0.9 }, POND = { x: -2.3, z: 8.2, r: 3.7 }, BED = { x: 4.6, z: -7.8, top: 2.15 };
 const BOOM = 4.9, STICK = 3.05, BUCKET = 1.15, PIVOT = { r: 0.5, y: 1.75 };
-const TRUCK_LOADS = 9;
+const TRUCK_LOADS = 9, ROAD = { z: 4.6, half: 1.35, y: -0.05 }, PILE = { x: -2, z: -2.6 };
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const riverEdge = (x) => -6.6 - 6.5 * smooth(0.2, 3.2, x) + 0.35 * Math.sin(x * 0.9);
 
-function naturalHeight(x, z) {
+// ---------- Stages ----------
+// canal: dig along the line until water arrives / clear: take the heap off the road / find: dig at every item / fill: carry soil from the pile into every item
+const dome = (x, z, cx, cz, rx, rz, h) => h * Math.max(0, 1 - ((x - cx) / rx) ** 2 - ((z - cz) / rz) ** 2);
+const spots = (y, list) => list.map(([x, z]) => ({ x, z, y }));
+const SIX = [[-0.8, 4.2], [-3.2, 2.6], [-1.4, 0.4], [-3.6, -1.4], [-1.4, -4], [2, 4.4]];
+const MOAT = { x: -2.7, z: -0.6, rx: 1.9, rz: 2.1 };
+const landslide = (x, z) => Math.max(dome(x, z, -0.6, 4.6, 2.2, 2, 1.5), dome(x, z, 1.8, 4.5, 2.1, 2.1, 1.9));
+const STAGES = [
+  { goal: 'カモさんの みちを ほろう', kind: 'canal', show: 'ducks', pond: POND, fill: 0.45, line: [[INLET, 4.7], [INLET, -7]], swim: { x: POND.x, z: POND.z, rx: 1.75, rz: 1.75 } },
+  { goal: 'バスの みちを あけよう', kind: 'clear', show: 'bus', road: true, bite: 0.8, shape: landslide },
+  { goal: 'おいもを ほろう', kind: 'find', show: 'potato', items: spots(-0.7, [[-1.2, 4], [-3.6, 2.6], [-1.2, 1.5], [-3.6, 0.1], [-1.2, -1], [-3.6, -2.4]]),
+    shape: (x, z) => 0.26 * Math.max(0, 1 - (Math.min(Math.abs(x + 1.2), Math.abs(x + 3.6)) / 0.8) ** 2) * smooth(5.4, 4.6, z) * smooth(-4, -3.2, z) },
+  { goal: 'ボートの みちを ほろう', kind: 'canal', show: 'boat', pond: POND, fill: 0.45, line: Array.from({ length: 25 }, (_, i) => [INLET - 1.5 * Math.sin(i / 12 * Math.PI), 5 - i / 2]), swim: { x: POND.x, z: POND.z, rx: 1.5, rz: 1.5 } },
+  { goal: 'きょうりゅうの ほねを さがそう', kind: 'find', show: 'dino', items: spots(-0.7, SIX), view: { look: [-1.4, 1.2, 5], far: 1.25 }, sky: { sun: 0xffc98c, power: 3.4 } },
+  { goal: 'みちの あなを うめよう', kind: 'fill', show: 'fire', road: true, bite: 0.7, items: spots(-0.2, [[-1.6, ROAD.z], [1.2, ROAD.z], [4, ROAD.z]]),
+    shape: (x, z) => dome(x, z, PILE.x, PILE.z, 2.1, 2.1, 1.7) - 0.85 * Math.max(0, 1 - (Math.min(...[-1.6, 1.2, 4].map((c) => Math.hypot(x - c, z - ROAD.z))) / 1.25) ** 4) },
+  { goal: 'おんせんを ほりあてよう', kind: 'find', show: 'monkey', spring: true, bite: 0.4, deepest: -2.4, fill: 0.3, pond: { x: -2.3, z: 1.4, r: 2.9, depth: 0.75 }, items: spots(-2, [[-2.3, 1.4]]), view: { look: [-1.4, 0.6, 1.6], far: 0.9 }, sky: { sun: 0xffb98a, power: 2.9, dim: 0.75 } },
+  { goal: 'さくらの きを うえよう', kind: 'find', show: 'trees', plant: true, items: spots(-0.7, SIX), view: { look: [-0.8, 1.4, 1], far: 1.15 } },
+  { goal: 'でんしゃの ゆきを どけよう', kind: 'clear', show: 'train', road: true, snow: true, bite: 0.8, shape: landslide, sky: { sun: 0xf4f7ff, power: 2.6 } },
+  { goal: 'おしろの おほりを ほろう', kind: 'canal', show: 'castle', ring: true, fill: 0.3, swim: MOAT, view: { look: [-1.8, 3.8, 0], far: 1.05 }, sky: { sun: 0xb9c6ff, power: 1.7, dim: 0.3, night: 0x1a2440 },
+    line: [...Array.from({ length: 25 }, (_, i) => [MOAT.x + Math.sin(Math.PI + i * Math.PI / 12) * MOAT.rx, MOAT.z + Math.cos(Math.PI + i * Math.PI / 12) * MOAT.rz]), [INLET, -7]] },
+];
+for (const s of STAGES) { // a point every 0.2 m along the line, starting at the end far from the river
+  s.points = [];
+  (s.line || []).slice(1).forEach(([x, z], i) => {
+    const [px, pz] = s.line[i], n = Math.max(1, Math.round(Math.hypot(x - px, z - pz) / 0.2));
+    for (let q = 0; q < n; q++) s.points.push({ x: px + (x - px) * q / n, z: pz + (z - pz) * q / n });
+  });
+}
+const nearest = (list, x, z) => list.reduce((best, p) => { const d = Math.hypot(p.x - x, p.z - z); return d < best.d ? { p, d } : best; }, { p: null, d: Infinity });
+
+function naturalHeight(s, x, z) {
   const fade = smooth(14, 11, Math.abs(x)) * smooth(-18, -15, z) * smooth(14, 12.6, z);
   let h = fade * (0.07 * Math.sin(x * 0.7 + 1) * Math.sin(z * 0.6) + 0.04 * Math.sin(x * 1.9 + z * 1.3));
-  const q = Math.hypot(x - POND.x, z - POND.z) / POND.r;
-  if (q < 1) h -= 1.15 * Math.min(1, (1 - q * q) * 1.6);
+  if (s.pond) {
+    const q = Math.hypot(x - s.pond.x, z - s.pond.z) / s.pond.r;
+    if (q < 1) h -= (s.pond.depth || 1.15) * Math.min(1, (1 - q * q) * 1.6);
+  }
+  if (s.road) h += (ROAD.y - h) * smooth(2.2, 1.5, Math.abs(z - ROAD.z));
+  if (s.shape) h += s.shape(x, z);
   const inRiver = riverEdge(x) - z + 0.3;
   return inRiver > 0 ? Math.min(h, Math.max(-1.9, -1.3 * inRiver)) : h;
 }
 
-function newGame() {
-  const n = NX * NZ;
+function newGame(number = 0) {
+  const n = NX * NZ, stage = STAGES[number];
   const g = {
-    phase: 'dig', // dig -> ducks -> clear
+    number, stage, items: (stage.items || []).map((p) => ({ ...p, found: false, at: 0 })), road: [], dumpAt: BED, scoopAt: null,
+    phase: 'dig', // dig -> show -> clear
     time: 0, idle: 2, events: [], dirty: true,
     h: new Float32Array(n), first: new Float32Array(n), w: new Float32Array(n),
     fx: new Float32Array(n), fz: new Float32Array(n), source: [], pond: [], pondDepth: 0, flowing: false, since: 0, path: null,
@@ -98,14 +143,16 @@ function newGame() {
   };
   for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
     const k = i + j * NX, x = X0 + i * CELL, z = Z0 + j * CELL;
-    g.h[k] = g.first[k] = naturalHeight(x, z);
+    g.h[k] = g.first[k] = naturalHeight(stage, x, z);
     if (riverEdge(x) - z > 0) g.w[k] = Math.max(0, WATER - g.h[k]);
     if (riverEdge(x) - z > 1.4) g.source.push(k);
-    if (Math.hypot(x - POND.x, z - POND.z) < POND.r * 0.6) g.pond.push(k);
+    if (stage.pond ? Math.hypot(x - stage.pond.x, z - stage.pond.z) < stage.pond.r * 0.6 : stage.ring && z > -3 && nearest(stage.points, x, z).d < 0.3) g.pond.push(k);
+    if (stage.kind === 'clear' && Math.abs(z - ROAD.z) < ROAD.half && Math.abs(x) < 6) g.road.push(k);
   }
   return g;
 }
 
+const spotOf = (k) => ({ x: X0 + (k % NX) * CELL, z: Z0 + Math.floor(k / NX) * CELL });
 const cellAt = (x, z) => clamp(Math.round((x - X0) / CELL), 0, NX - 1) + clamp(Math.round((z - Z0) / CELL), 0, NZ - 1) * NX;
 function sample(field, x, z) {
   const u = clamp((x - X0) / CELL, 0, NX - 1.001), v = clamp((z - Z0) / CELL, 0, NZ - 1.001);
@@ -116,12 +163,12 @@ function sample(field, x, z) {
 // ---------- Soil ----------
 // Cuts a bowl whose lowest point is (x, y, z); returns the volume removed
 function carve(g, x, y, z) {
-  const R = 1.15, ci = Math.round((x - X0) / CELL), cj = Math.round((z - Z0) / CELL), s = Math.ceil(R / CELL);
+  const flat = g.stage.kind === 'clear', R = flat ? 1.4 : 1.15, curve = flat ? 0.12 : 0.42, ci = Math.round((x - X0) / CELL), cj = Math.round((z - Z0) / CELL), s = Math.ceil(R / CELL);
   let removed = 0;
   for (let j = Math.max(1, cj - s); j <= Math.min(NZ - 2, cj + s); j++) for (let i = Math.max(1, ci - s); i <= Math.min(NX - 2, ci + s); i++) {
     const d2 = (X0 + i * CELL - x) ** 2 + (Z0 + j * CELL - z) ** 2;
     if (d2 > R * R) continue;
-    const k = i + j * NX, floor = y + 0.42 * d2;
+    const k = i + j * NX, floor = Math.max(y, flat ? ROAD.y : -9) + curve * d2;
     if (g.h[k] > floor) { removed += (g.h[k] - floor) * CELL * CELL; g.h[k] = floor; }
   }
   if (removed) g.dirty = true;
@@ -138,6 +185,12 @@ function settle(g, x, z, rounds) {
         if (extra > 0) { const m = Math.sign(d) * extra * 0.25; g.h[k] -= m; g.h[n] += m; g.dirty = true; }
       }
     }
+}
+
+// Moves the ground within a radius towards a wanted height
+function reshape(g, x, z, radius, amount, want) {
+  for (let k = 0; k < NX * NZ; k++) { const p = spotOf(k); if (Math.hypot(p.x - x, p.z - z) < radius) g.h[k] += (want(k) - g.h[k]) * amount; }
+  g.dirty = true;
 }
 
 // ---------- Water: volume moves between neighbouring cells, pushed by the difference in surface level ----------
@@ -164,7 +217,7 @@ function flow(g, dt) {
     const k = i + j * NX;
     w[k] = Math.max(0, w[k] + (fx[k - 1] - fx[k] + fz[k - NX] - fz[k]) * dt / area);
   }
-  for (const k of g.source) w[k] = Math.max(0, WATER - h[k]); // the river never runs dry
+  for (const k of g.source) w[k] = Math.max(0, Math.min(WATER - h[k], g.stage.spring && k > 45 * NX ? w[k] + 1.5 * dt : Infinity)); // the river never runs dry; a spring (z > -6.75) rises gently, or it would spill over
 }
 
 // ---------- Machine ----------
@@ -179,8 +232,20 @@ function tip(g) {
 // The child presses the ground here. Returns what the press meant.
 function press(g, x, z) {
   if (g.phase !== 'dig') return 'none';
-  if (Math.abs(x - LINE.x) < 1.6 && z < LINE.near + 0.6 && z > LINE.far - 0.8) x = LINE.x + (x - LINE.x) * 0.25; // gentle help
+  const s = g.stage, left = g.items.filter((p) => !p.found);
   if (sample(g.w, x, z) > 0.2 && sample(g.h, x, z) < -0.8) return 'water';
+  if (s.kind === 'fill') { // every press helps the nearest hole
+    const { p } = nearest(left, x, z);
+    if (!p) return 'none';
+    if (g.action === 'idle') beginDig(g, p); else if (p !== g.target) g.next = p;
+    g.idle = 0;
+    return 'dig';
+  }
+  // Gentle help: a press close to something useful is pulled towards it
+  const high = s.kind === 'clear' && sample(g.h, x, z) < 0.3 ? g.road.filter((k) => g.h[k] > 0.3).map(spotOf) : [];
+  const { p: aid, d } = nearest(s.kind === 'canal' ? s.points : s.kind === 'clear' ? high : left, x, z);
+  if (aid && d < (s.kind === 'clear' ? 3 : 1.6)) { x = aid.x + (x - aid.x) * 0.25; z = aid.z + (z - aid.z) * 0.25; }
+  else if (s.plant && nearest(g.items, x, z).d < 1.8) return 'none'; // a tree already stands here
   const p = polar(x, z), r = clamp(p.r, 3.9, 7.6);
   const spot = { x: MACHINE.x + Math.sin(p.yaw) * r, z: MACHINE.z + Math.cos(p.yaw) * r };
   if (spot.x > 1.2 && spot.z < -5.4) return 'none'; // the truck stands here
@@ -190,11 +255,14 @@ function press(g, x, z) {
   return 'dig';
 }
 
-function beginDig(g, spot) {
+function beginDig(g, target) {
+  const s = g.stage, fill = s.kind === 'fill', drop = fill ? target : BED;
+  // Soil for filling comes from the highest place near the middle of the pile
+  const spot = fill ? spotOf(g.h.reduce((best, h, k) => { const p = spotOf(k); return Math.hypot(p.x - PILE.x, p.z - PILE.z) < 1.3 && (best < 0 || h > g.h[best]) ? k : best; }, -1)) : target;
   const { r, yaw: raw } = polar(spot.x, spot.z), yaw = wrapNear(raw, g.pose.yaw);
-  const y = sample(g.h, spot.x, spot.z), deep = Math.max(y - 1.2, -1.6);
-  const bed = polar(BED.x, BED.z), bedYaw = wrapNear(bed.yaw, yaw);
-  g.target = spot; g.next = null; g.scoop = 0; g.at = 0; g.from = { ...g.pose };
+  const y = sample(g.h, spot.x, spot.z), deep = Math.max(y - (s.bite || 1.2), s.kind === 'clear' ? ROAD.y : s.deepest || -1.6);
+  const bed = polar(drop.x, drop.z), bedYaw = wrapNear(bed.yaw, yaw), out = fill ? bed.r - 0.7 : bed.r, up = fill ? 2.8 : 4;
+  g.target = target; g.scoopAt = spot; g.dumpAt = drop; g.next = null; g.scoop = 0; g.at = 0; g.from = { ...g.pose };
   g.steps = [
     { act: 'reach', to: tipPose(yaw, r + 0.75, y + 0.9, -0.45), t: 0.45 + 0.5 * Math.abs(yaw - g.pose.yaw) },
     { act: 'dig', to: tipPose(yaw, r + 0.7, y, -0.35), t: 0.3, end: 'contact' },
@@ -202,10 +270,10 @@ function beginDig(g, spot) {
     { act: 'dig', to: tipPose(yaw, r - 0.35, deep + 0.05, 0.95), t: 0.55, carve: true },
     { act: 'dig', to: tipPose(yaw, r - 0.8, y + 0.35, 1.75), t: 0.5, end: 'lift' },
     { act: 'carry', to: { yaw: yaw + (bedYaw - yaw) * 0.12, r: Math.min(r, 5.8), y: 3.5, phi: 1.85 }, t: 0.6 },
-    { act: 'carry', to: { yaw: bedYaw, r: bed.r, y: 4.05, phi: 1.8 }, t: 0.4 + 0.5 * Math.abs(bedYaw - yaw) },
+    { act: 'carry', to: { yaw: bedYaw, r: out, y: up + 0.05, phi: 1.8 }, t: 0.4 + 0.5 * Math.abs(bedYaw - yaw) },
     { act: 'wait' },
-    { act: 'dump', to: { yaw: bedYaw, r: bed.r + 0.2, y: 4, phi: -0.65 }, t: 0.65, end: 'dump' },
-    { act: 'dump', to: { yaw: bedYaw + (yaw - bedYaw) * 0.15, r: 6, y: 3.9, phi: 0.4 }, t: 0.45 },
+    { act: 'dump', to: { yaw: bedYaw, r: out + 0.2, y: up, phi: -0.65 }, t: 0.65, end: 'dump' },
+    { act: 'dump', to: { yaw: bedYaw + (yaw - bedYaw) * (fill ? 1 : 0.15), r: 6, y: 3.9, phi: 0.4 }, t: fill ? 0.8 : 0.45 },
   ];
   g.action = 'reach';
 }
@@ -223,8 +291,11 @@ function moveMachine(g, dt) {
   g.speed = clamp((Math.abs(g.pose.yaw - before.yaw) * 2 + Math.abs(g.pose.r - before.r) + Math.abs(g.pose.y - before.y) + Math.abs(g.pose.phi - before.phi)) / dt / 5, 0, 1);
   if (s.carve) { const p = tip(g); g.scoop = Math.min(1, g.scoop + carve(g, p.x, p.y, p.z) / 1.6); settle(g, p.x, p.z, 1); }
   if (g.at < s.t) return;
-  if (s.end === 'dump') { g.truck.load++; g.scoop = 0; }
-  if (s.end === 'lift') { settle(g, g.target.x, g.target.z, 14); g.digs++; }
+  if (s.end === 'dump') {
+    g.scoop = 0;
+    if (g.stage.kind === 'fill') reshape(g, g.dumpAt.x, g.dumpAt.z, 1.4, 1, (k) => Math.min(ROAD.y, g.h[k] + 0.3)); else g.truck.load++;
+  }
+  if (s.end === 'lift') { settle(g, g.scoopAt.x, g.scoopAt.z, 14); g.digs++; }
   if (s.end) g.events.push(s.end);
   g.steps.shift(); g.from = { ...g.pose }; g.at = 0;
   if (!g.steps.length) { g.action = 'idle'; g.target = null; g.idle = 1.5; if (g.next && g.phase === 'dig') beginDig(g, g.next); }
@@ -249,25 +320,47 @@ function update(g, dt) {
   moveMachine(g, dt);
   moveTruck(g, dt);
   flow(g, dt);
-  g.pondDepth = g.pond.reduce((sum, k) => sum + g.w[k], 0) / g.pond.length;
+  g.pondDepth = g.pond.reduce((sum, k) => sum + g.w[k], 0) / Math.max(1, g.pond.length);
   if (!g.flowing && g.pondDepth > 0.004) { g.flowing = true; g.events.push('flow'); }
-  if (g.phase === 'dig' && g.pondDepth > 0.45 && (g.since += dt) > 0.5) { // looks for a way twice a second
-    g.since = 0;
-    if (g.path = waterway(g)) { g.phase = 'ducks'; g.next = null; g.events.push('ducks'); }
+  for (const p of g.items) {
+    const h = sample(g.h, p.x, p.z), age = g.time - p.at;
+    if (!p.found && (g.stage.kind === 'fill' ? h > p.y : h < p.y)) {
+      p.found = true; p.at = g.time; g.events.push('found');
+      if (g.stage.spring) for (let k = 0; k < NX * NZ; k++) { const q = spotOf(k); if (Math.hypot(q.x - p.x, q.z - p.z) < 0.7) g.source.push(k); }
+    } else if (p.found && g.stage.plant && age > 1.2 && age < 4) reshape(g, p.x, p.z, 1.5, Math.min(1, 3 * dt), (k) => g.first[k]); // the hole closes around the young tree
   }
-  if (g.phase === 'ducks' && (g.since += dt) > 8.5) { g.phase = 'clear'; g.events.push('clear'); }
+  g.since += dt;
+  if (g.phase === 'dig' && g.since > 0.5) { // looks twice a second
+    g.since = 0;
+    if (finished(g)) { g.phase = 'show'; g.next = null; g.events.push('show'); }
+  }
+  if (g.phase === 'show') {
+    if (g.stage.kind === 'clear' && g.since < 2.5) { for (const k of g.road) g.h[k] += (ROAD.y - g.h[k]) * Math.min(1, 3 * dt); g.dirty = true; } // sweep up the crumbs
+    if (g.since > 8.5) { g.phase = 'clear'; g.events.push('clear'); }
+  }
 }
 
-// The next spot to dig: the first place on the line, from the pond towards the river, that is still too high
+function finished(g) {
+  const s = g.stage;
+  if (s.kind === 'clear') return !hintSpot(g);
+  if (s.kind !== 'canal') return g.items.every((p) => p.found) && (!s.spring || g.pondDepth > s.fill);
+  if (g.pondDepth < s.fill || s.ring && s.points.some((p) => sample(g.w, p.x, p.z) < 0.12)) return false;
+  return !!(g.path = waterway(g));
+}
+
+// The next spot to dig (or to fill)
 function hintSpot(g) {
   if (g.phase !== 'dig') return null;
-  for (let z = LINE.near; z >= LINE.far; z -= 0.2) if (sample(g.h, LINE.x, z) > -0.85) return { x: LINE.x, z: Math.max(LINE.far, z - 0.45) };
-  return null;
+  const s = g.stage;
+  if (s.kind === 'clear') { const k = g.road.reduce((a, b) => g.h[b] > g.h[a] ? b : a); return g.h[k] > 0.3 ? spotOf(k) : null; }
+  if (s.kind !== 'canal') { const p = g.items.find((q) => !q.found); return p ? { x: p.x, z: p.z } : null; }
+  const i = s.points.findIndex((p) => sample(g.h, p.x, p.z) > -0.85); // the first place on the line that is still too high
+  return i < 0 ? null : s.points[Math.min(i + 2, s.points.length - 1)];
 }
 
 // Shortest way for the ducks: a search through cells deep enough to swim in, from the river to the pond
 function waterway(g) {
-  const start = cellAt(LINE.x, -10), goal = cellAt(POND.x, POND.z), prev = new Int32Array(NX * NZ).fill(-1), queue = [start];
+  const start = cellAt(INLET, -10), goal = g.stage.ring ? cellAt(MOAT.x, MOAT.z + MOAT.rz) : cellAt(POND.x, POND.z), prev = new Int32Array(NX * NZ).fill(-1), queue = [start];
   prev[start] = start;
   for (let q = 0; q < queue.length && prev[goal] < 0; q++)
     for (const d of [1, -1, NX, -NX, NX + 1, NX - 1, -NX + 1, -NX - 1]) {
@@ -276,7 +369,7 @@ function waterway(g) {
     }
   if (prev[goal] < 0) return null;
   const path = [];
-  for (let k = goal; k !== start; k = prev[k]) path.push({ x: X0 + (k % NX) * CELL, z: Z0 + Math.floor(k / NX) * CELL });
+  for (let k = goal; k !== start; k = prev[k]) path.push(spotOf(k));
   return path.reverse();
 }
 // ===== LOGIC END =====
@@ -296,7 +389,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 const canvas = renderer.domElement;
 canvas.setAttribute('role', 'img');
-canvas.setAttribute('aria-label', 'ショベルカーで地面を掘って、川の水を池まで通すゲーム');
+canvas.setAttribute('aria-label', 'ショベルカーで地面を掘って遊ぶゲーム');
 document.body.prepend(canvas);
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(50, 1, 0.3, 400);
 
@@ -380,7 +473,9 @@ const GRASS = col(0x71803f), DRY = col(0x8f8a4e), DIRT = col(0x9a7b56), TOP = co
 const siteDirt = (x, z) => { // where machines have worn the grass away
   const n = Math.sin(x * 2.3 + z) * 0.35 + Math.sin(z * 3.1 - x * 1.7) * 0.25;
   const at = (cx, cz, rx, rz) => 1 - smooth(0.75, 1.15, Math.hypot((x - cx) / rx, (z - cz) / rz) + n * 0.16);
-  return Math.max(at(MACHINE.x, MACHINE.z, 3.1, 4.2), at(BED.x + 2.5, BED.z, 7.5, 2.3), at(LINE.x, -1.1, 2.3, 6.6) * 0.85, at(POND.x, POND.z, 4.6, 4.6) * 0.9);
+  const s = game.stage, pond = s.pond, along = s.points.length ? 1 - smooth(0.75, 1.15, nearest(s.points, x, z).d / 2.3 + n * 0.16) : 0;
+  return Math.max(at(MACHINE.x, MACHINE.z, 3.1, 4.2), at(BED.x + 2.5, BED.z, 7.5, 2.3), along * 0.85, pond ? at(pond.x, pond.z, pond.r + 0.9, pond.r + 0.9) * 0.9 : 0,
+    s.road ? 1 - smooth(1.7, 2.6, Math.abs(z - ROAD.z) + n * 0.3) : 0, s.show === 'potato' ? at(-2.4, 0.8, 2.7, 5) : 0, s.kind === 'fill' ? at(PILE.x, PILE.z, 2.8, 2.8) : 0, ...game.items.map((p) => at(p.x, p.z, 1.3, 1.3) * 0.6));
 };
 const groundMat = new THREE.MeshStandardMaterial({ map: soilMap, normalMap: soilBumps, normalScale: new THREE.Vector2(1.3, 1.3), roughness: 0.96, vertexColors: true, envMapIntensity: 0.6 });
 function gridGeometry() {
@@ -400,7 +495,7 @@ groundGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(NX * 
 const ground = new THREE.Mesh(groundGeo, groundMat);
 ground.receiveShadow = ground.castShadow = true; ground.frustumCulled = false;
 scene.add(ground);
-const mask = Float32Array.from({ length: NX * NZ }, (_, k) => siteDirt(X0 + (k % NX) * CELL, Z0 + Math.floor(k / NX) * CELL));
+const mask = new Float32Array(NX * NZ), SNOW = col(0xf1f5fa), SNOW_CUT = col(0xcfdcea);
 const speck = Float32Array.from({ length: NX * NZ }, () => rand(0.88, 1.1));
 
 function normals(geo, level) {
@@ -418,10 +513,12 @@ function refreshGround() {
   for (let k = 0; k < NX * NZ; k++) {
     const h = game.h[k], cut = game.first[k] - h, z = Z0 + Math.floor(k / NX) * CELL;
     pos.array[k * 3 + 1] = h;
-    if (Math.abs(cut) > 0.05) tint.copy(TOP).lerp(CLAY, smooth(0.3, 0.75, cut)).lerp(DEEP, smooth(0.9, 1.4, cut));
+    if (game.stage.snow) tint.copy(SNOW).lerp(SNOW_CUT, smooth(0.05, 0.5, cut) * 0.8).lerp(DIRT, Math.max(smooth(-0.15, -0.5, h), smooth(1.7, 1.4, Math.abs(z - ROAD.z)) * smooth(0.1, 0, h) * 0.8));
+    else if (Math.abs(cut) > 0.05) tint.copy(TOP).lerp(CLAY, smooth(0.3, 0.75, cut)).lerp(DEEP, smooth(0.9, 1.4, cut));
     else {
       tint.copy(GRASS).lerp(DRY, clamp(speck[k] * 3 - 2.5, 0, 0.6)).lerp(DIRT, mask[k]);
       if (h < -0.12) tint.lerp(z > 3 ? DIRT : SAND, smooth(-0.12, -0.35, h));
+      if (game.first[k] > 0.12) tint.lerp(TOP, smooth(0.12, 0.25, game.first[k])).lerp(CLAY, smooth(0.4, 1.5, game.first[k]) * 0.7);
     }
     const damp = Math.max(smooth(0.005, 0.05, game.w[k]), z < 3 ? smooth(0.12, 0, h - WATER) * 0.8 : 0);
     const s = speck[k] * (1 - 0.5 * damp);
@@ -432,6 +529,7 @@ function refreshGround() {
 }
 
 // Surroundings outside the part that can be dug
+const slabMat = groundMat.clone(), hillMat = new THREE.MeshStandardMaterial({ color: 0x5c7050, roughness: 1 });
 {
   const slab = (x0, x1, z0, z1, y = 0) => {
     const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0, 24, 24).rotateX(-PI / 2).translate((x0 + x1) / 2, y, (z0 + z1) / 2), p = g.attributes.position, c = [];
@@ -440,10 +538,9 @@ function refreshGround() {
       tint.copy(GRASS).lerp(DRY, 0.5 + 0.5 * Math.sin(p.getX(i) * 0.31) * Math.sin(p.getZ(i) * 0.23)); c.push(tint.r, tint.g, tint.b);
     }
     g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
-    const m = new THREE.Mesh(g, groundMat); m.receiveShadow = true; scene.add(m);
+    const m = new THREE.Mesh(g, slabMat); m.receiveShadow = true; scene.add(m);
   };
   slab(-110, 110, 14, 80); slab(-110, -14, -6.6, 14); slab(14, 110, -13, 14); slab(-160, 160, -170, -31, 0.1);
-  const hillMat = new THREE.MeshStandardMaterial({ color: 0x5c7050, roughness: 1 });
   for (let i = 0; i < 15; i++) {
     const m = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 12), hillMat);
     m.position.set(-150 + i * 22 + rand(-6, 6), -3, rand(-150, -112)); m.scale.set(rand(26, 42), rand(11, 24), 22); scene.add(m);
@@ -679,9 +776,8 @@ function refreshHeap(dt) {
 // ---------- Plants, stones, cones, lime marks ----------
 const dummy = new THREE.Object3D();
 function scatter(geo, mat, count, place, shadow = true) {
-  const m = new THREE.InstancedMesh(geo, mat, count), spots = [];
-  for (let i = 0; i < count; i++) { spots.push(place(i)); }
-  m.userData.spots = spots; m.castShadow = shadow; m.receiveShadow = true; m.frustumCulled = false; scene.add(m);
+  const m = new THREE.InstancedMesh(geo, mat, count);
+  m.userData.place = () => { m.userData.spots = Array.from({ length: count }, (_, i) => place(i)); }; m.userData.place(); m.castShadow = shadow; m.receiveShadow = true; m.frustumCulled = false; scene.add(m);
   return m;
 }
 function settleItems(m, gone) { // stand every item on the ground, and hide the ones that were dug away
@@ -714,14 +810,14 @@ grassMat.onBeforeCompile = (shader) => {
 const grass = scatter(bladeGeo, grassMat, 9000, (i) => {
   for (;;) {
     const wide = i % 5 > 2, x = wide ? rand(0, 1) ** 1.6 * 24 * (i % 2 ? 1 : -1) + (i % 2 ? 13 : -13) : rand(-14, 14), z = wide ? rand(-13, 18) : rand(-13, 14), inside = Math.abs(x) < 13.9 && z < 13.9; // thinner with distance
-    if (inside ? (siteDirt(x, z) > rand(0.1, 0.75) || naturalHeight(x, z) < -0.1) : z < riverEdge(x) + 0.2) continue;
+    if (inside ? (siteDirt(x, z) > rand(0.1, 0.75) || Math.abs(game.first[cellAt(x, z)]) > 0.12 || game.stage.show === 'potato' && Math.abs(x + 2) < 4 && Math.abs(z - 7.4) < 1) : z < riverEdge(x) + 0.2 || game.stage.road && Math.abs(z - ROAD.z) < 2) continue;
     return { x, z, y: inside ? undefined : 0, ry: rand(0, 7), s: rand(0.6, 1.35), tall: rand(0.7, 1.25) };
   }
 }, false);
 const stoneGeo = lump.clone().scale(1, 0.62, 0.8), stoneMat = new THREE.MeshStandardMaterial({ color: 0x918d85, map: soilMap, normalMap: soilBumps, roughness: 0.9 });
 const stones = scatter(new THREE.DodecahedronGeometry(1, 0).scale(1, 0.6, 0.8), stoneMat, 420, () => { const x = rand(-13, 13), z = rand(-12.5, 13.5); return { x, z, s: rand(0.02, 0.085), ry: rand(0, 7) }; });
-const boulders = scatter(stoneGeo, stoneMat, 46, (i) => { const x = i < 30 ? rand(-13, 13) : rand(-40, 40), z = riverEdge(x) - rand(-0.35, 0.7); return { x, z, y: Math.max(-0.45, naturalHeight(clamp(x, -13, 13), z)), s: rand(0.14, 0.5), ry: rand(0, 7) }; });
-const reeds = scatter(bladeGeo, grassMat, 420, (i) => { const x = i % 3 ? rand(-13.5, 1) : rand(1, 30), z = riverEdge(x) - rand(-0.3, 0.5); return Math.abs(x - LINE.x) < 1.7 ? { x: -9, z: riverEdge(-9), s: 0, y: 0 } : { x, z, y: -0.32, s: rand(1.6, 3.2), tall: rand(1.1, 1.7), ry: rand(0, 7) }; }, false);
+const boulders = scatter(stoneGeo, stoneMat, 46, (i) => { const x = i < 30 ? rand(-13, 13) : rand(-40, 40), z = riverEdge(x) - rand(-0.35, 0.7); return { x, z, y: Math.max(-0.45, naturalHeight(STAGES[0], clamp(x, -13, 13), z)), s: rand(0.14, 0.5), ry: rand(0, 7) }; });
+const reeds = scatter(bladeGeo, grassMat, 420, (i) => { const x = i % 3 ? rand(-13.5, 1) : rand(1, 30), z = riverEdge(x) - rand(-0.3, 0.5); return Math.abs(x - INLET) < 1.7 ? { x: -9, z: riverEdge(-9), s: 0, y: 0 } : { x, z, y: -0.32, s: rand(1.6, 3.2), tall: rand(1.1, 1.7), ry: rand(0, 7) }; }, false);
 const farReeds = scatter(bladeGeo, grassMat, 700, () => ({ x: rand(-60, 60), z: rand(-31.6, -30.7), y: -0.3, s: rand(2, 4.4), tall: rand(0.8, 1.4), ry: rand(0, 7) }), false);
 const coneMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 });
 const coneGeo = (() => {
@@ -729,11 +825,22 @@ const coneGeo = (() => {
   for (let i = 0; i < p.count; i++) { const t = i - (i % 3), y = Math.min(p.getY(t), p.getY(t + 1), p.getY(t + 2)) + 0.02; tint.set((y > 0.27 && y < 0.36) || (y > 0.46 && y < 0.53) ? 0xf4f2ec : 0xe5480f); c.push(tint.r, tint.g, tint.b); }
   g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); return g;
 })();
-const cones = scatter(coneGeo, coneMat, 8, (i) => ({ x: LINE.x + (i % 2 ? 1.75 : -1.75), z: -5.4 + Math.floor(i / 2) * 3.1, s: 1, ry: i }));
-const lime = scatter(new THREE.CircleGeometry(0.075, 9).rotateX(-PI / 2).translate(0, 0.022, 0), new THREE.MeshStandardMaterial({ color: 0xf6f4ec, roughness: 1, polygonOffset: true, polygonOffsetFactor: -3 }), 330, (i) => ({ x: LINE.x + (i % 2 ? 1.15 : -1.15) + rand(-0.045, 0.045), z: -6.2 + (i >> 1) * 0.066 + rand(-0.03, 0.03), s: rand(0.7, 1.4), ry: rand(0, 7) }), false);
+const CORNERS = [[-5.6, -4.5], [-5.9, -1], [-5.8, 1.9], [6.8, 2], [7.3, 0], [0.2, -5.4], [-6.9, 7], [6.8, 7]];
+const beside = (at, off) => { // a place next to the line, at 0..1 of its length
+  const p = game.stage.points, i = Math.min(p.length - 2, Math.floor(at * (p.length - 1))), dx = p[i + 1].x - p[i].x, dz = p[i + 1].z - p[i].z, l = Math.hypot(dx, dz) || 1;
+  return { x: p[i].x - dz / l * off, z: p[i].z + dx / l * off };
+};
+const cones = scatter(coneGeo, coneMat, 8, (i) => game.number ? { x: CORNERS[i][0], z: CORNERS[i][1], s: 1, ry: i } : { x: INLET + (i % 2 ? 1.75 : -1.75), z: -5.4 + Math.floor(i / 2) * 3.1, s: 1, ry: i });
+const lime = scatter(new THREE.CircleGeometry(0.075, 9).rotateX(-PI / 2).translate(0, 0.022, 0), new THREE.MeshStandardMaterial({ color: 0xf6f4ec, roughness: 1, polygonOffset: true, polygonOffsetFactor: -3 }), 420, (i) => {
+  const s = game.stage, look = { s: rand(0.7, 1.4), ry: rand(0, 7) };
+  if (s.kind === 'canal') { const p = beside((i >> 1) / 210 * 0.96, i % 2 ? 1.15 : -1.15); return { x: p.x + rand(-0.045, 0.045), z: p.z + rand(-0.03, 0.03), ...look }; }
+  if (s.kind !== 'find' || s.show === 'potato') return { x: 0, z: 0, s: 0 };
+  const p = game.items[i % game.items.length], a = i * 2.399; return { x: p.x + Math.sin(a) * 0.95 + rand(-0.04, 0.04), z: p.z + Math.cos(a) * 0.95 + rand(-0.04, 0.04), ...look };
+}, false);
 // Trees on the far bank and around the site
+let clumpGeo, leaf;
 {
-  const leaf = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 1, side: THREE.DoubleSide, envMapIntensity: 0.7 }), bark = new THREE.MeshStandardMaterial({ color: 0x5d4a38, roughness: 1 }), blobs = [], trunks = [];
+  leaf = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 1, side: THREE.DoubleSide, envMapIntensity: 0.7 }); const bark = new THREE.MeshStandardMaterial({ color: 0x5d4a38, roughness: 1 }), blobs = [], trunks = [];
   // One clump is 150 loose leaves on a ball; their normals point outward so that the clump is lit as a whole
   const pos = [], nor = [], c = [];
   for (let i = 0; i < 150; i++) {
@@ -743,6 +850,7 @@ const lime = scatter(new THREE.CircleGeometry(0.075, 9).rotateX(-PI / 2).transla
   }
   const g = new THREE.BufferGeometry();
   for (const [name, data] of [['position', pos], ['normal', nor], ['color', c]]) g.setAttribute(name, new THREE.Float32BufferAttribute(data, 3));
+  clumpGeo = g;
   const tree = (x, z, h) => { trunks.push([x, z, h]); for (let i = 0; i < 11; i++) { const a = i * 2.4, up = rand(0.42, 0.98), r = h * rand(0.08, 0.27) * (1.35 - up); blobs.push([x + Math.cos(a) * r, h * up, z + Math.sin(a) * r, h * rand(0.13, 0.2)]); } };
   for (let i = 0; i < 58; i++) tree(-85 + i * 3 + rand(-1.2, 1.2), rand(-48, -33), rand(5.5, 11));
   for (const [x, z, h] of [[-20, -2, 7], [-23, 5, 8.5], [-19, 12, 6], [21, -4, 8], [24, 4, 7], [19, 11, 6.5], [-27, -4, 8], [29, -8, 9]]) tree(x, z, h);
@@ -763,25 +871,183 @@ function makeDuck(young) {
   const g = k.bake(); g.scale.setScalar(young ? 1.05 : 1.75); scene.add(g); return g;
 }
 const ducks = [makeDuck(false), makeDuck(true), makeDuck(true), makeDuck(true)];
+function makeBoat() {
+  const k = new Kit(), fur = new THREE.MeshStandardMaterial({ color: 0x8a5a34, roughness: 0.9 }), ball = (q) => new THREE.SphereGeometry(q, 18, 14);
+  k.plate(RED, [[-0.7, 0.32], [-0.62, 0], [0.5, 0], [0.86, 0.36]], 0.66).box(CREAM, 0.7, 0.07, 1.46, 0, 0.34, 0, 0.03).box(DARK, 0.5, 0.05, 0.5, 0, 0.39, 0.1);
+  k.rod(WHITE, V(0, 0.3, -0.5), V(0, 1.5, -0.5), 0.025).box(PAINT, 0.02, 0.3, 0.46, 0, 1.32, -0.74);
+  k.add(fur, ball(0.2).scale(1, 1.15, 0.9), 0, 0.58, 0.05).add(fur, ball(0.19), 0, 0.93, 0.08).add(CREAM, ball(0.08), 0, 0.89, 0.24).add(DARK, ball(0.03), 0, 0.92, 0.32);
+  for (const s of [-1, 1]) k.add(fur, ball(0.07), s * 0.15, 1.08, 0.06).add(DARK, ball(0.022), s * 0.08, 0.98, 0.25).rod(fur, V(s * 0.16, 0.68, 0.08), V(s * 0.3, 0.92, 0.2), 0.055);
+  const g = k.bake(); scene.add(g); return g;
+}
+const boat = [makeBoat()];
 let route = null;
 function placeDucks(dt) {
+  const swimmers = game.stage.show === 'boat' ? boat : ['ducks', 'castle'].includes(game.stage.show) ? ducks : [], { swim } = game.stage;
+  for (const d of [...ducks, ...boat]) d.visible = swimmers.includes(d);
   if (game.path && !route) { // smooth the way so that the ducks do not turn in steps
     let p = game.path; for (let n = 0; n < 6; n++) p = p.map((q, i) => i && i < p.length - 1 ? { x: (p[i - 1].x + q.x * 2 + p[i + 1].x) / 4, z: (p[i - 1].z + q.z * 2 + p[i + 1].z) / 4 } : q);
     route = new THREE.CatmullRomCurve3(p.filter((_, i) => i % 4 === 0 || i === p.length - 1).map((q) => V(q.x, 0, q.z)));
   }
-  ducks.forEach((d, i) => {
+  swimmers.forEach((d, i) => {
     let x, z;
     const t = game.time;
     const s = route ? ((game.phase === 'clear' ? 8.5 : game.since) - 0.3) / 8.2 * 1.1 - (i ? 0.02 + i * 0.05 : 0) : -1;
     if (s > 0 && s < 1) { const p = route.getPointAt(s); x = p.x; z = p.z; }
-    else if (s >= 1 || game.phase === 'clear') { const a = t * 0.35 - (i ? 0.25 + i * 0.58 : 0); x = POND.x + Math.sin(a) * 1.75; z = POND.z + Math.cos(a) * 1.75; }
-    else { const a = t * 0.25 - (i ? 0.2 + i * 0.52 : 0); x = LINE.x + Math.sin(a) * 2; z = -9.9 + Math.cos(a) * 1.1; }
+    else if (s >= 1 || game.phase === 'clear') { const a = t * 0.35 - (i ? 0.25 + i * 0.58 : 0); x = swim.x + Math.sin(a) * swim.rx; z = swim.z + Math.cos(a) * swim.rz; }
+    else { const a = t * 0.25 - (i ? 0.2 + i * 0.52 : 0); x = INLET + Math.sin(a) * 2; z = -9.9 + Math.cos(a) * 1.1; }
     const step = V(x - d.position.x, 0, z - d.position.z), far = step.length();
     d.position.x += step.x * Math.min(1, 3 * dt + (d.userData.set ? 0 : 1)); d.position.z += step.z * Math.min(1, 3 * dt + (d.userData.set ? 0 : 1)); d.userData.set = true;
     if (far > 0.02) { const turn = Math.atan2(step.x, step.z); d.rotation.y += Math.atan2(Math.sin(turn - d.rotation.y), Math.cos(turn - d.rotation.y)) * Math.min(1, 5 * dt); }
+    if (game.stage.ring) { const dx = d.position.x - MOAT.x, dz = d.position.z - MOAT.z, q = Math.hypot(dx, dz) || 1; if (q < 1.8) { d.position.x = MOAT.x + dx / q * 1.8; d.position.z = MOAT.z + dz / q * 1.8; } } // around the castle, not through it
     const wet = sample(game.h, d.position.x, d.position.z) + sample(game.w, d.position.x, d.position.z);
     d.position.y = wet - 0.07 * d.scale.y + Math.sin(t * 2.6 + i) * 0.015; d.rotation.z = Math.sin(t * 5 + i) * 0.03;
   });
+}
+
+// ---------- Who comes along in each stage ----------
+const PANE = new THREE.MeshPhysicalMaterial({ color: 0x1b2a30, roughness: 0.05, envMapIntensity: 1.6 }), GREEN = metal(0x2f8f5b, 0.55), BLUE_LAMP = new THREE.MeshStandardMaterial({ color: 0x2f6bff, emissive: 0x1c4dff, emissiveIntensity: 0.9 });
+const BONE = new THREE.MeshStandardMaterial({ color: 0xefe3c4, roughness: 0.75 }), FUR = new THREE.MeshStandardMaterial({ color: 0x9a7650, roughness: 1 }), FACE = new THREE.MeshStandardMaterial({ color: 0xe0917c, roughness: 0.8 });
+const POTATO = new THREE.MeshStandardMaterial({ color: 0x8e2f55, roughness: 0.8 }), LEAF = new THREE.MeshStandardMaterial({ color: 0x4f8a35, roughness: 0.9 }), PETAL = new THREE.MeshStandardMaterial({ color: 0xffb7cf, vertexColors: true, roughness: 1, side: THREE.DoubleSide });
+const GOLD = new THREE.MeshStandardMaterial({ color: 0xffc93a, roughness: 0.25, metalness: 0.9 }), ROOF = metal(0x34506b, 0.7), STONE = metal(0x8b8a86, 0.95), ASPHALT = new THREE.MeshStandardMaterial({ color: 0x77797c, map: soilMap, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1 });
+const orb = (q) => new THREE.SphereGeometry(q, 18, 14), group = (...parts) => { const g = new THREE.Group(); if (parts.length) g.add(...parts); g.visible = false; scene.add(g); return g; };
+
+// The front of every vehicle is at x = 0 and it drives towards +x
+function makeVehicle(paint, length, kind) {
+  const k = new Kit(), rail = kind === 'train', mid = -length / 2;
+  k.box(paint, length, 1.75, 2.15, mid, 1.6, 0, 0.16).box(DARK, length - 0.3, 0.3, 1.9, mid, 0.66, 0).box(rail ? RED : WHITE, length + 0.02, 0.16, 2.18, mid, 1.32, 0, 0.02).box(PANE, 0.04, 0.78, 1.8, 0, 2, 0);
+  const windows = kind === 'fire' ? 2 : Math.floor((length - 0.6) / 0.95);
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < windows; i++) k.box(PANE, 0.75, 0.62, 0.03, -0.7 - i * 0.95, 2.02, s * 1.075);
+    k.box(LAMP, 0.05, 0.2, 0.32, 0.01, 1.1, s * 0.75, 0.02);
+    for (const x of rail ? [-0.9, -1.7, 1.7 - length, 0.9 - length] : [-1.15, 1.2 - length]) k.add(RUBBER, new THREE.CylinderGeometry(0.46, 0.46, 0.3, 26).rotateX(PI / 2), x, 0.46, s * 0.92).add(STEEL, new THREE.CylinderGeometry(0.24, 0.24, 0.32, 20).rotateX(PI / 2), x, 0.46, s * 0.92);
+    if (kind === 'fire') { // ladder and shutters
+      k.rod(CHROME, V(-1.9, 2.72, s * 0.3), V(-length - 0.3, 2.72, s * 0.3), 0.05).box(STEEL, length - 2.7, 0.7, 0.03, -1.1 + mid, 2, s * 1.075, 0.01).add(BLUE_LAMP, new THREE.CylinderGeometry(0.13, 0.15, 0.2, 16), -0.6, 2.56, s * 0.6);
+    }
+  }
+  if (kind === 'fire') for (let x = -2.1; x > -length; x -= 0.4) k.rod(CHROME, V(x, 2.72, -0.3), V(x, 2.72, 0.3), 0.03);
+  return k.bake();
+}
+const vehicles = {
+  bus: group(makeVehicle(GREEN, 5.6, 'bus')), fire: group(makeVehicle(RED, 5.6, 'fire')),
+  train: group(...[0, 1, 2].map((i) => { const c = makeVehicle(CREAM, 5.8, 'train'); c.position.x = -i * 6; return c; })),
+};
+// Road surface; in the fill stage it has real holes
+function makeRoad(holes, rails) {
+  const shape = new THREE.Shape([[-110, -1.35], [110, -1.35], [110, 1.35], [-110, 1.35]].map(([x, y]) => new THREE.Vector2(x, y)));
+  for (const x of holes) { const p = new THREE.Path(); for (let i = 0; i < 18; i++) { const a = -i / 18 * 2 * PI, q = 0.95 + 0.09 * Math.sin(i * 2.6 + x); p[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * q, Math.sin(a) * q); } shape.holes.push(p); }
+  const g = new THREE.ShapeGeometry(shape).rotateX(-PI / 2), k = new Kit(); g.attributes.uv.array.forEach((v, i, a) => { a[i] = v / 3.2; });
+  if (rails) { for (let x = -60; x < 60; x += 0.75) k.box(DARK, 0.24, 0.07, 2.4, x, 0.03, 0); for (const s of [-1, 1]) k.box(STEEL, 120, 0.12, 0.08, 0, 0.1, s * 0.75); }
+  else { for (let x = -58.6; x < 60; x += 2.8) if (!holes.length || Math.abs(x) > 6) k.box(WHITE, 1.3, 0.012, 0.1, x, 0.012, 0); for (const s of [-1, 1]) k.box(WHITE, 120, 0.012, 0.08, 0, 0.012, s * 1.22); }
+  const m = new THREE.Mesh(g, ASPHALT); m.receiveShadow = true;
+  const all = group(m, k.bake()); all.position.set(0, 0.02, ROAD.z); return all;
+}
+const roads = { bus: makeRoad([], false), fire: makeRoad(STAGES[5].items.map((p) => p.x), false), train: makeRoad([], true) };
+
+function makeMonkey() {
+  const k = new Kit();
+  k.add(FUR, orb(0.26).scale(1, 1.2, 0.85), 0, 0.42, 0).add(FUR, orb(0.23), 0, 0.92, 0).add(FACE, orb(0.17).scale(1, 0.95, 0.6), 0, 0.9, 0.14).box(WHITE, 0.26, 0.09, 0.2, 0, 1.17, 0, 0.03);
+  for (const s of [-1, 1]) k.add(FACE, orb(0.07).scale(0.5, 1, 1), s * 0.23, 0.94, 0).add(DARK, orb(0.026), s * 0.065, 0.95, 0.235).rod(FUR, V(s * 0.22, 0.6, 0), V(s * 0.36, 0.78, 0.22), 0.06).add(FUR, orb(0.09).scale(1, 0.7, 1.4), s * 0.14, 0.06, 0.1);
+  const g = group(k.bake()); g.scale.setScalar(1.25); return g;
+}
+const monkeys = [makeMonkey(), makeMonkey(), makeMonkey()];
+
+const vines = [], bunches = STAGES[2].items.map(() => { // sweet potatoes: leaves on the ridge, then a big bunch
+  const v = new Kit(), k = new Kit();
+  for (let i = 0; i < 9; i++) { const a = i * 2.4, q = 0.12 + i * 0.05; v.add(LEAF, orb(0.17).scale(1, 0.18, 0.8), Math.sin(a) * q, 0.12 + (i % 3) * 0.08, Math.cos(a) * q, 0.3, a); }
+  for (let i = 0; i < 4; i++) { const a = i * PI / 2 + 0.4; k.add(POTATO, orb(0.2).scale(0.85, 1.9, 0.85), Math.sin(a) * 0.22, 0.36, Math.cos(a) * 0.22, Math.cos(a) * -0.35, 0, Math.sin(a) * 0.35); }
+  k.rod(LEAF, V(0, 0.6, 0), V(0, 0.95, 0), 0.04).add(LEAF, orb(0.16).scale(1, 0.25, 0.8), 0.12, 0.95, 0).add(LEAF, orb(0.16).scale(1, 0.25, 0.8), -0.12, 0.9, 0.05);
+  vines.push(group(v.bake())); return group(k.bake());
+});
+const sheet = group(new Kit().box(CAB_BLUE, 7.6, 0.04, 1.7, 0, 0.1, 0).bake()); sheet.position.set(-2, 0, 7.4);
+
+// Skeleton, drawn whole and facing +z; every part turns and flies around its own centre
+const dino = group(), bones = [
+  [[0, 2.7, 1.95], (k) => { k.box(BONE, 0.44, 0.34, 0.8, 0, 2.78, 1.98, 0.12).box(BONE, 0.36, 0.1, 0.68, 0, 2.46, 1.94, 0.04, 0.16); for (const s of [-1, 1]) { k.add(DARK, orb(0.08), s * 0.2, 2.86, 1.86); for (let i = 0; i < 5; i++) k.add(WHITE, new THREE.ConeGeometry(0.03, 0.12, 8), s * 0.17, 2.58, 1.72 + i * 0.14, PI); } }],
+  [[0, 2.1, 0.7], (k) => { for (let i = 0; i < 9; i++) k.box(BONE, 0.2, 0.2, 0.15, 0, 1.85 + 0.75 * (i / 8) ** 1.6, -0.1 + i * 0.21, 0.05); k.rod(BONE, V(0, 1.85, -0.2), V(0, 2.2, 1.1), 0.05).rod(BONE, V(0, 2.2, 1.1), V(0, 2.65, 1.6), 0.05); }],
+  [[0, 1.6, 0.6], (k) => { for (let i = 0; i < 5; i++) k.add(BONE, new THREE.TorusGeometry(0.4 - Math.abs(i - 2) * 0.04, 0.045, 8, 24), 0, 1.58 + i * 0.09, 0.15 + i * 0.24); }],
+  [[0, 0.95, 0], (k) => { k.box(BONE, 0.62, 0.3, 0.42, 0, 1.75, -0.05, 0.12); for (const s of [-1, 1]) { const a = V(s * 0.32, 1.7, 0), b = V(s * 0.4, 1.05, 0.34), c = V(s * 0.4, 0.45, -0.08), d = V(s * 0.4, 0.09, 0.08); k.rod(BONE, a, b, 0.09).rod(BONE, b, c, 0.07).rod(BONE, c, d, 0.06); for (const p of [a, b, c, d]) k.add(BONE, orb(0.11), ...p.toArray()); for (const q of [-1, 0, 1]) k.rod(BONE, d, V(s * 0.4 + q * 0.13, 0.05, 0.42), 0.04); } }],
+  [[0, 1.7, 1.3], (k) => { for (const s of [-1, 1]) k.rod(BONE, V(s * 0.28, 1.95, 1.15), V(s * 0.36, 1.6, 1.3), 0.05).rod(BONE, V(s * 0.36, 1.6, 1.3), V(s * 0.3, 1.62, 1.62), 0.04).add(BONE, orb(0.07), s * 0.36, 1.6, 1.3).add(BONE, orb(0.06), s * 0.3, 1.62, 1.62); }],
+  [[0, 1.6, -1.4], (k) => { for (let i = 0; i < 11; i++) k.box(BONE, 0.2 - i * 0.013, 0.2 - i * 0.013, 0.17, 0, 1.8 - 0.03 * i - 0.002 * i * i, -0.32 - i * 0.21, 0.03); k.rod(BONE, V(0, 1.8, -0.2), V(0, 1.3, -2.5), 0.035); }],
+].map(([c, build]) => { const k = new Kit(), g = new THREE.Group(), inner = new THREE.Group(); build(k); k.bake(inner); inner.position.set(-c[0], -c[1], -c[2]); g.add(inner); g.userData.home = V(...c); dino.add(g); return g; });
+dino.scale.setScalar(1.15);
+
+const saplings = STAGES[7].items.map(() => { // cherry trees
+  const k = new Kit(), bark = metal(0x6b4a3a, 1), g = group(); k.rod(bark, V(0, -0.2, 0), V(0, 1.7, 0), 0.09).rod(bark, V(0, 1.1, 0), V(0.5, 1.9, 0.1), 0.05).rod(bark, V(0, 1.2, 0), V(-0.5, 2, -0.1), 0.05); k.bake(g);
+  g.userData.bloom = new THREE.Group(); g.add(g.userData.bloom);
+  for (const [x, y, z, s] of [[0, 2.4, 0, 0.72], [0.6, 2.1, 0.15, 0.58], [-0.6, 2.15, -0.1, 0.58], [0.1, 2.05, 0.55, 0.52], [-0.1, 2.1, -0.55, 0.52]]) { const m = new THREE.Mesh(clumpGeo, PETAL); m.position.set(x, y, z); m.scale.setScalar(s); m.rotation.y = x * 9 + z; m.castShadow = true; g.userData.bloom.add(m); }
+  return g;
+});
+
+const castle = (() => {
+  const k = new Kit(), tier = (top, bottom, h, y, mat) => k.add(mat, new THREE.CylinderGeometry(top, bottom, h, 4), 0, y, 0, 0, PI / 4);
+  tier(1.12, 1.45, 1.9, -0.45, STONE);
+  for (const [w, y, h, roof, top] of [[1.4, 0.8, 0.66, 1.35, 0.62], [1, 1.66, 0.6, 1.06, 0.4], [0.68, 2.42, 0.54, 0.86, 0.04]]) {
+    k.box(WHITE, w, h, w, 0, y, 0); tier(top, roof, 0.42, y + h / 2 + 0.2, ROOF);
+    for (let a = 0; a < 4; a++) for (const s of [-1, 1]) k.box(DARK, 0.13, 0.2, 0.02, Math.sin(a * PI / 2) * w / 2 + Math.cos(a * PI / 2) * s * w * 0.24, y, Math.cos(a * PI / 2) * w / 2 - Math.sin(a * PI / 2) * s * w * 0.24, 0, 0, a * PI / 2);
+  }
+  for (const s of [-1, 1]) k.add(GOLD, orb(0.1).scale(0.7, 1.6, 0.7), s * 0.12, 3.18, 0, 0, 0, s * -0.4);
+  const g = group(k.bake()); g.position.set(MOAT.x, 0, MOAT.z); return g;
+})();
+
+const flown = (p) => p.found ? smooth(0, 1.7, game.time - p.at) : 0;
+const arc = (item, home, q) => V(item.x, item.y, item.z).lerp(home, q).add(V(0, Math.sin(q * PI) * 2.6, 0));
+let sparkAt = 0;
+function placeShow(now) {
+  const { stage, phase, items, time } = game, since = phase === 'dig' ? 0 : phase === 'clear' ? 8.5 : game.since, on = (name) => stage.show === name;
+  for (const name in vehicles) {
+    vehicles[name].visible = on(name);
+    if (on(name)) vehicles[name].position.set(-3.6 + (name === 'train' ? 48 : 30) * clamp((since - 2.3) / 6, 0, 1) ** 2, (name === 'train' ? 0.17 : 0.03) + (calm.matches ? 0 : Math.sin(now * 31) * 0.006), ROAD.z);
+  }
+  for (const name in roads) roads[name].visible = on(name);
+  sheet.visible = on('potato');
+  bunches.forEach((b, i) => {
+    vines[i].visible = on('potato') && !items[i].found; b.visible = on('potato') && items[i].found;
+    if (!on('potato')) return;
+    const p = items[i], q = flown(p); vines[i].position.set(p.x, sample(game.h, p.x, p.z), p.z);
+    b.position.copy(arc(p, V(-5 + i * 1.2, 0.14, 7.4), q)); b.rotation.y = q * 9; if (since) b.position.y += Math.abs(Math.sin(now * 5 + i)) * 0.3;
+  });
+  monkeys.forEach((m, i) => {
+    m.visible = on('monkey') || on('potato') && since > 0;
+    if (on('potato')) { m.position.set(-4.4 + i * 2.4, Math.abs(Math.sin(now * 6 + i * 1.3)) * 0.35 + 0.05, 8.9); m.rotation.y = -0.4 + Math.sin(now * 3 + i) * 0.3; }
+    if (on('monkey')) { // hop from the edge into the bath
+      const a = -0.75 + i * 0.72, q = smooth(0.8 + i * 0.7, 2 + i * 0.7, since), d = 3.5 - q * 2.2, x = stage.pond.x + Math.sin(a) * d, z = stage.pond.z + Math.cos(a) * d;
+      m.position.set(x, (q < 1 ? sample(game.h, x, z) * (1 - q) : 0) + q * (WATER - 0.55) + Math.sin(q * PI) * 1.2 + (q === 1 ? Math.sin(now * 2 + i) * 0.03 : 0), z); m.rotation.y = q < 1 ? a + PI * (1 - q) : -0.35;
+    }
+  });
+  dino.visible = on('dino');
+  if (on('dino')) {
+    const walk = smooth(1.8, 3, since); dino.position.set(-1 - walk * Math.sin((since - 1.8) * 0.7) * 1.2, walk * Math.abs(Math.sin(now * 5)) * 0.12, 7.6); dino.rotation.set(0, -0.95 + walk * Math.sin(now * 2.5) * 0.08, walk * Math.sin(now * 5) * 0.05); dino.updateMatrixWorld();
+    bones.forEach((b, i) => { const q = flown(items[i]); b.visible = items[i].found; b.position.copy(dino.worldToLocal(arc(items[i], dino.localToWorld(b.userData.home.clone()), q))); b.rotation.set((1 - q) * 7, (1 - q) * 5, 0); });
+  }
+  saplings.forEach((t, i) => {
+    t.visible = on('trees') && items[i].found;
+    if (!t.visible) return;
+    const q = flown(items[i]), grow = smooth(0.8 + i * 0.25, 2.8 + i * 0.25, since);
+    t.position.set(items[i].x, sample(game.h, items[i].x, items[i].z), items[i].z); t.scale.setScalar(0.05 + q * 0.6 + grow * 0.55); t.userData.bloom.scale.setScalar(0.45 + grow * 0.55); t.rotation.z = calm.matches ? 0 : Math.sin(now * 1.4 + i) * 0.03;
+  });
+  if (on('trees') && since > 2 && Math.random() < 0.3) { const p = items[Math.floor(rand(0, 6))]; puff(p.x + rand(-1, 1), 3, p.z + rand(-1, 1), 0.28, 0xffc4d8, -0.9); }
+  castle.visible = on('castle') && since > 2;
+  if (castle.visible) { const q = smooth(2, 4, since); castle.scale.set(1.12, 1.12 * q + 0.01, 1.12); }
+  if (on('castle') && since > 3.6 && now > sparkAt) { sparkAt = now + 0.55; firework(); }
+  if (on('monkey') && items[0].found && Math.random() < 0.25) puff(stage.pond.x + rand(-2, 2), -0.1, stage.pond.z + rand(-2, 2), 1.5, 0xffffff, 0.8);
+  if (on('monkey') && items[0].found && time - items[0].at < 3) fling(items[0].x, 0, items[0].z, 4, 0.5, 9, true);
+}
+function firework() {
+  const at = V(rand(-6.5, 2.5), rand(8, 11.5), rand(-9, -5)), color = [0xff5a5a, 0xffd34d, 0x6be0ff, 0xff8ae0, 0x9dff7a][Math.floor(rand(0, 5))];
+  for (let i = 0; i < 26; i++) { const v = V(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize().multiplyScalar(2.6); puff(at.x, at.y, at.z, 0.6, color, v.y); Object.assign(puffs[(nextPuff - 1) % puffs.length].userData, { drift: v.x, z: v.z, bright: true }); }
+  burst(300, 0, 0.7, 0.35); burst(2600, 0.15, 0.6, 0.06, 'highpass');
+}
+
+// ---------- Season and time of day ----------
+function dress() {
+  const { sky = {}, snow, show } = game.stage, dim = sky.dim || 1;
+  sun.color.set(sky.sun || 0xffe7c4); sun.intensity = sky.power || 3.6;
+  scene.environmentIntensity = 0.75 * dim; scene.backgroundIntensity = sky.night ? 0.07 : dim; scene.fog.color.set(sky.night || 0xc9d5da).multiplyScalar(sky.night ? 1 : dim);
+  slabMat.vertexColors = !snow; slabMat.color.set(snow ? 0xf1f5fa : 0xffffff); slabMat.needsUpdate = true;
+  hillMat.color.set(snow ? 0xe3ebf2 : 0x5c7050); leaf.emissive.set(snow ? 0x7c848c : 0); soilMat.color.set(snow ? 0xf4f8ff : 0x8a6240); ASPHALT.color.set(show === 'train' ? 0x6d655c : 0x77797c);
+  for (let k = 0; k < NX * NZ; k++) { const p = spotOf(k); mask[k] = siteDirt(p.x, p.z); }
+  for (const m of [grass, stones, lime, cones]) { m.userData.place(); settleItems(m, null); }
+  grass.visible = stones.visible = !snow;
 }
 
 // ---------- Flying soil, spray and dust ----------
@@ -794,12 +1060,12 @@ function fling(x, y, z, n, spread, lift, wet) {
     const k = nextClod++ % CLODS, o = clodList[k];
     o.p.set(x + rand(-spread, spread) * 0.5, y + rand(-0.1, 0.15), z + rand(-spread, spread) * 0.5); o.v.set(rand(-spread, spread) * 1.6, rand(0.1, 1) * lift, rand(-spread, spread) * 1.6);
     o.life = 1.6; o.s = wet ? rand(0.012, 0.035) : rand(0.02, 0.085); o.wet = wet;
-    clods.setColorAt(k, wet ? tint.set(0xd6e6e4) : tint.set(0x5f4329).lerp(CLAY, Math.random()));
+    clods.setColorAt(k, wet ? tint.set(0xd6e6e4) : game.stage.snow ? tint.set(0xf4f8ff) : tint.set(0x5f4329).lerp(CLAY, Math.random()));
   }
   clods.instanceColor.needsUpdate = true;
 }
 const puffTexture = (() => { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const c = cv.getContext('2d'), g = c.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(cv); })();
-const puffs = Array.from({ length: 34 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTexture, transparent: true, depthWrite: false, opacity: 0 })); s.userData = { life: 0 }; scene.add(s); return s; });
+const puffs = Array.from({ length: 110 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTexture, transparent: true, depthWrite: false, opacity: 0, fog: false, toneMapped: false })); s.userData = { life: 0 }; scene.add(s); return s; });
 let nextPuff = 0;
 function puff(x, y, z, size, color, rise) { const s = puffs[nextPuff++ % puffs.length]; s.position.set(x, y, z); s.material.color.set(color); s.userData = { life: 1, size, rise, drift: rand(-0.3, 0.5) }; }
 function moveBits(dt) {
@@ -812,7 +1078,7 @@ function moveBits(dt) {
     dummy.position.copy(o.p); dummy.rotation.set(o.life * 7 + i, i, 0); dummy.scale.setScalar(o.life > 0 ? o.s * Math.min(1, o.life * 3) : 0); dummy.updateMatrix(); clods.setMatrixAt(i, dummy.matrix);
   });
   clods.instanceMatrix.needsUpdate = true;
-  for (const s of puffs) { const u = s.userData; if (u.life <= 0) { s.visible = false; continue; } u.life -= dt * 0.65; s.visible = true; s.position.y += u.rise * dt; s.position.x += u.drift * dt; s.scale.setScalar(u.size * (1.7 - u.life)); s.material.opacity = Math.max(0, u.life) * 0.45; }
+  for (const s of puffs) { const u = s.userData; if (u.life <= 0) { s.visible = false; continue; } u.life -= dt * 0.65; s.visible = true; s.position.z += (u.z || 0) * dt; s.position.y += u.rise * dt; s.position.x += u.drift * dt; s.scale.setScalar(u.size * (1.7 - u.life)); s.material.opacity = Math.min(1, Math.max(0, u.life) * (u.bright ? 1.6 : 0.45)); }
 }
 
 // ---------- Sound: engine, hydraulics, soil and water, all synthesised ----------
@@ -847,6 +1113,14 @@ function note(from, to, delay, length, volume, type = 'sine') {
 }
 const horn = (a, b) => { for (const f of [a, b]) note(f, f, 0, 0.5, 0.12, 'square'); };
 const quack = (delay) => { for (let i = 0; i < 3; i++) note(520 - i * 30, 330, delay + i * 0.17, 0.13, 0.09, 'sawtooth'); };
+const chime = () => [659, 880, 1175].forEach((f, i) => note(f, f, i * 0.09, 0.4, 0.09, 'triangle'));
+const cries = {
+  ducks() { quack(0.2); quack(1.6); }, castle() { quack(0.2); horn(294, 370); }, boat() { note(180, 175, 0.2, 0.9, 0.16, 'square'); },
+  bus() { horn(311, 392); }, train() { for (const f of [440, 554, 659]) note(f, f, 0.3, 1.3, 0.06, 'square'); },
+  fire() { for (let i = 0; i < 4; i++) { note(960, 960, i * 1.3, 0.6, 0.06, 'triangle'); note(770, 770, i * 1.3 + 0.62, 0.6, 0.06, 'triangle'); } },
+  monkey() { for (let i = 0; i < 5; i++) note(700, 1250, 0.5 + i * 0.22, 0.15, 0.07, 'sawtooth'); }, potato() { cries.monkey(); },
+  dino() { note(170, 55, 1.6, 1.6, 0.3, 'sawtooth'); burst(420, 1.6, 1.5, 0.6); }, trees() { chime(); },
+};
 let beepAt = 0, chirpAt = 4;
 function mixSound() {
   if (!audio || !playing && !engine) return;
@@ -863,14 +1137,15 @@ let shake = 0, cheer = 0, againTimer = 0;
 const effects = {
   contact() { const p = tip(game); shake = 0.25; burst(170, 0, 0.3, 0.9); burst(900, 0.05, 0.9, 0.35); fling(p.x, p.y + 0.15, p.z, 16, 0.7, 1.6); puff(p.x, p.y + 0.3, p.z, 1.5, 0xb9a07c, 0.35); },
   lift() { const p = tip(game); fling(p.x, p.y + 0.4, p.z, 26, 0.6, 0.8); burst(600, 0, 0.5, 0.3); settleItems(grass, wasDug); settleItems(stones, wasDug); settleItems(lime, wasDug); settleItems(cones, wasDug); },
-  dump() { shake = 0.12; burst(240, 0, 0.9, 0.8); burst(1300, 0, 0.7, 0.2); for (let i = 0; i < 4; i++) puff(BED.x + rand(-0.8, 0.8), 2.3, BED.z + rand(-0.5, 0.5), 1.7, 0xc2aa86, 0.5); },
+  dump() { shake = 0.12; burst(240, 0, 0.9, 0.8); burst(1300, 0, 0.7, 0.2); for (let i = 0; i < 4; i++) puff(game.dumpAt.x + rand(-0.8, 0.8), game.dumpAt === BED ? 2.3 : 0.5, game.dumpAt.z + rand(-0.5, 0.5), 1.7, 0xc2aa86, 0.5); },
   truckOut() { horn(233, 294); }, truckIn() {},
   flow() { note(392, 392, 0, 0.5, 0.08, 'triangle'); note(587, 587, 0.18, 0.7, 0.08, 'triangle'); },
-  ducks() { quack(0.2); quack(1.6); [523, 659, 784].forEach((f, i) => note(f, f, i * 0.16, 0.6, 0.09, 'triangle')); },
+  found() { chime(); },
+  show() { cries[game.stage.show](); [523, 659, 784].forEach((f, i) => note(f, f, i * 0.16, 0.6, 0.09, 'triangle')); },
   clear() {
-    [523, 659, 784, 1047].forEach((f, i) => note(f, f, i * 0.15, i === 3 ? 1.4 : 0.4, 0.13, 'triangle')); quack(0.9); horn(370, 466); cheer = 3;
-    $('clear').hidden = false;
-    againTimer = setTimeout(() => { $('again').hidden = false; $('again').focus({ preventScroll: true }); }, 1500); // late, so that a tapping finger does not skip the ending
+    [523, 659, 784, 1047].forEach((f, i) => note(f, f, i * 0.15, i === 3 ? 1.4 : 0.4, 0.13, 'triangle')); horn(370, 466); cheer = 3;
+    $('clearName').textContent = `ステージ${game.number + 1}`; $('next').textContent = game.number + 1 < STAGES.length ? 'つぎへ' : 'さいしょへ'; $('clear').hidden = false; $('goalPanel').hidden = true;
+    againTimer = setTimeout(() => { $('next').hidden = $('again').hidden = false; $('next').focus({ preventScroll: true }); }, 1500); // late, so that a tapping finger does not skip the ending
   },
 };
 
@@ -882,7 +1157,8 @@ function aimCamera(dt, now) {
   else if (game.phase === 'dig') {
     const v = Math.tan(camera.fov * PI / 360), d = Math.max((tall ? 6.9 : 9.4) / (v * camera.aspect), (tall ? 12.4 : 9.3) / v);
     wantLook.set(tall ? 0.55 : 1, 0, tall ? -1.6 : 1.3); wantEye.set(-0.2 + sway * 0.02, 0.68, 0.72).normalize().multiplyScalar(d).add(wantLook);
-  } else { const d = tall ? 1.35 : 1; wantLook.set(tall ? -0.9 : -0.6, tall ? 0.2 : 0.8, tall ? 3.2 : 3.4); wantEye.set(-7.5 * d + sway, 5.6 * d, 15.5 * d); }
+  } else if (game.stage.view) { const { look: [x, y, z], far } = game.stage.view, d = (tall ? 1.4 : 1) * far; wantLook.set(x, y, z); wantEye.set(x - 6.5 * d + sway, y + 4.6 * d, z + 11.5 * d); }
+  else { const d = tall ? 1.35 : 1; wantLook.set(tall ? -0.9 : -0.6, tall ? 0.2 : 0.8, tall ? 3.2 : 3.4); wantEye.set(-7.5 * d + sway, 5.6 * d, 15.5 * d); }
   const f = dt < 0 ? 1 : 1 - Math.exp(-(playing ? 1.7 : 3) * dt);
   eye.lerp(wantEye, f); look.lerp(wantLook, f);
   camera.position.copy(eye); camera.lookAt(look);
@@ -903,7 +1179,7 @@ function groundUnder(clientX, clientY) {
 }
 canvas.addEventListener('pointerdown', (e) => { // every new finger counts, so a resting palm does not block play
   wakeAudio();
-  if (!playing) { if (!$('title').hidden && !$('start').disabled) begin(); return; }
+  if (!playing) return;
   const p = groundUnder(e.clientX, e.clientY);
   const hit = ray.intersectObjects([digger, truck], true)[0];
   if (hit && (!p || hit.distance < p.distanceTo(camera.position) - 0.4)) { // pressing a machine sounds its horn, but a press meant for the ground still digs
@@ -942,7 +1218,7 @@ function frame(ms) {
   const t = game.truck, before = truck.position.x;
   truck.position.set(BED.x + t.dx, -0.02 - Math.min(0.06, heapShown * 0.007), BED.z); if (!before) truck.position.x = BED.x;
   for (const w of wheels) w.rotation.z = -t.dx / 0.5;
-  refreshHeap(dt); placeDucks(dt || 0.016);
+  refreshHeap(dt); placeDucks(dt || 0.016); placeShow(now);
 
   if (playing && !calm.matches) {
     const s = game.steps[0], p = tip(game);
@@ -959,23 +1235,28 @@ function frame(ms) {
   if (dt > 0 && document.hasFocus()) { slow += dt; if (++frames === 90) { if (slow / 90 > 0.03 && quality) { quality--; renderer.setPixelRatio(quality ? 1.25 : 0.9); resize(); } slow = frames = 0; } }
   requestAnimationFrame(frame);
 }
-function begin() {
-  clearTimeout(againTimer); wakeAudio();
-  game = newGame(); playing = true; route = null; heapShown = cheer = 0;
+function begin(number) {
+  clearTimeout(againTimer); clearTimeout(goalTimer); wakeAudio();
+  game = newGame(number); playing = true; route = null; heapShown = cheer = 0;
   for (const d of ducks) d.userData.set = false; // back to the river at once, not sliding over land
-  for (const m of [grass, stones, lime, cones]) settleItems(m, wasDug);
-  $('title').hidden = $('clear').hidden = $('again').hidden = true;
+  dress();
+  $('title').hidden = $('clear').hidden = $('next').hidden = $('again').hidden = true;
+  $('goal').textContent = game.stage.goal; $('goalPanel').hidden = false; goalTimer = setTimeout(() => { $('goalPanel').hidden = true; }, 5000);
   burst(120, 0, 0.7, 0.5);
 }
-for (const m of [grass, stones, lime, cones, boulders, reeds, farReeds]) settleItems(m, null);
+function toTitle() { begin(0); playing = false; clearTimeout(goalTimer); $('goalPanel').hidden = true; $('title').hidden = false; }
+let goalTimer = 0;
+for (const m of [boulders, reeds, farReeds]) settleItems(m, null);
+dress();
 aimCamera(-1, 0);
-$('start').onclick = $('again').onclick = begin;
+STAGES.forEach((s, i) => { const b = document.createElement('button'); b.textContent = i + 1; b.setAttribute('aria-label', `ステージ${i + 1} ${s.goal}`); b.onclick = () => begin(i); $('stages').append(b); });
+$('again').onclick = () => begin(game.number);
+$('next').onclick = () => game.number + 1 < STAGES.length ? begin(game.number + 1) : toTitle();
 $('mute').onclick = () => { muted = !muted; $('mute').setAttribute('aria-pressed', muted); wakeAudio(); if (master) master.gain.value = muted ? 0 : 0.8; };
 document.addEventListener('visibilitychange', () => { if (document.hidden) audio?.suspend(); else audio?.resume().catch(() => {}); });
 requestAnimationFrame((ms) => {
   last = ms / 1000; frame(ms);
-  $('start').disabled = false;
-  $('start').innerHTML = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M10 5 35 20 10 35Z" fill="#1b1c1e" stroke="#1b1c1e" stroke-width="5" stroke-linejoin="round"/></svg>はじめる';
+  $('startText').hidden = true; $('stages').hidden = false;
 });
 </script>
 </body>

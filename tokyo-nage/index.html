@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>東京投げ</title>
+<meta name="claude:search" content="A 3D game prototype: press and hold a building in a model of Shibuya, Tokyo to uproot it, then flick to throw it and knock down its neighbours. City destruction, physics toy, works by touch and mouse.">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #b7cfda; overscroll-behavior: none; }
+body, button { font: 700 16px/1.3 "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", sans-serif; color: #17202a; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#hud { position: fixed; left: calc(12px + env(safe-area-inset-left)); top: calc(12px + env(safe-area-inset-top)); pointer-events: none; text-shadow: 0 0 6px #fff, 0 0 6px #fff; }
+#time { font-size: 20px; font-variant-numeric: tabular-nums; }
+#score { font-size: 30px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+#throw { min-height: 2.6em; font-size: 15px; color: #a3142a; }
+#time.late { color: #a3142a; }
+dialog { width: min(340px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; box-sizing: border-box; padding: 24px; border: 0; border-radius: 16px; background: #fff; color: #17202a; text-align: center; }
+dialog::backdrop { background: #17202a80; }
+dialog p { margin: 0 0 12px; }
+dialog .big { font-size: 38px; line-height: 1.1; }
+dialog button { width: 100%; min-height: 52px; margin-top: 10px; border: 0; border-radius: 26px; background: #e4e8eb; cursor: pointer; }
+dialog button.main { background: #c8203a; color: #fff; }
+dialog ol { list-style: none; margin: 14px 0 0; padding: 0; font-size: 15px; text-align: left; }
+dialog li { display: grid; grid-template-columns: 1.8em minmax(0, 1fr) auto; gap: 0 8px; padding: 7px 8px; border-top: 1px solid #dfe4e7; }
+dialog li.me { background: #ffe9a8; }
+dialog li span { overflow-wrap: anywhere; }
+dialog li small { grid-column: 2 / 4; font-weight: 400; font-size: 13px; }
+dialog form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; margin-top: 14px; text-align: left; }
+dialog label { grid-column: 1 / 3; font-size: 14px; }
+dialog input { min-height: 48px; box-sizing: border-box; padding: 0 12px; border: 2px solid #8b969e; border-radius: 10px; font: inherit; }
+dialog form button { width: auto; min-height: 48px; margin: 0; padding: 0 18px; background: #17202a; color: #fff; }
+dialog .note { margin: 12px 0 0; font-size: 14px; font-weight: 400; }
+dialog .note:empty { display: none; }
+dialog button.plain { min-height: 44px; margin-top: 4px; background: none; font-size: 14px; font-weight: 400; text-decoration: underline; }
+[hidden] { display: none !important; }
+#ranking { position: fixed; right: calc(12px + env(safe-area-inset-right)); top: calc(70px + env(safe-area-inset-top)); min-height: 48px; padding: 0 20px; border: 0; border-radius: 24px; background: #fff; box-shadow: 0 2px 10px #0004; cursor: pointer; }
+#ranking:focus-visible, dialog input:focus-visible { outline: 3px solid #d7263d; outline-offset: 2px; }
+dialog button:focus-visible { outline: 3px solid #17202a; outline-offset: 2px; }
+#reset { position: fixed; right: calc(12px + env(safe-area-inset-right)); top: calc(12px + env(safe-area-inset-top)); min-height: 48px; padding: 0 20px; border: 0; border-radius: 24px; background: #fff; box-shadow: 0 2px 10px #0004; cursor: pointer; }
+#reset:focus-visible { outline: 3px solid #d7263d; outline-offset: 2px; }
+#credit { position: fixed; left: 8px; max-width: calc(100% - 28px); padding: 2px 6px; border-radius: 4px; background: #fffb; bottom: calc(6px + env(safe-area-inset-bottom)); margin: 0; font-size: 11px; font-weight: 400; pointer-events: none; }
+#message { position: fixed; left: 16px; right: 16px; top: 45%; margin: 0; text-align: center; pointer-events: none; }
+#fps { position: fixed; left: 12px; top: calc(150px + env(safe-area-inset-top)); padding: 4px 8px; background: #fffc; font-size: 13px; pointer-events: none; }
+</style>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }</script>
+</head>
+<body>
+<p id="message">街を読み込み中…</p>
+<button id="reset" type="button">街を戻す</button>
+<button id="ranking" type="button">ランキング</button>
+<p id="credit">「3D都市モデル（Project PLATEAU）渋谷区（2025年度）」（国土交通省）を加工して作成</p>
+<div id="hud"><div id="time"></div><div id="score"></div><div id="throw"></div></div>
+<div id="fps" hidden></div>
+<dialog id="ask"><p>最初からやり直しますか？<br>今の得点は消えます。</p><button id="again" class="main" type="button">やり直す</button><button id="go-on" type="button">続ける</button></dialog>
+<dialog id="result"><p>終了</p><p class="big" id="total"></p><p id="fallen"></p><p id="best"></p>
+<form id="entry"><label for="name">ランキングに載せる名前</label><input id="name" maxlength="10" autocomplete="nickname" required><button>載せる</button></form>
+<p class="note" id="sent" role="status"></p><ol id="ranks"></ol><button id="rename" class="plain" type="button">名前を変える</button><button id="next" class="main" type="button">もう一度</button><button id="look" type="button">街を見る</button></dialog>
+<dialog id="table"><p>ランキング</p><p class="note" id="table-note" role="status"></p><ol id="table-ranks"></ol><button id="close" type="button">閉じる</button></dialog>
+<script src="city.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script type="module">
+import * as THREE from 'three';
+
+// ===== LOGIC START (no screen code in here: test.js runs this part in Node)
+// Metres and seconds. x = east, y = up, z = south.
+const GRAVITY = 45;   // stronger than real, or things this big look like slow motion
+const HOLD = 75;      // how high a grabbed building hovers
+const CELL = 4;       // size of one square of the "what stands here" map
+const TOUGH = 8;      // damage a building takes before it falls
+const ROUND = 180;    // seconds to play, from the first building pulled out
+const TONS = .3;      // a building weighs about this much per cubic metre of its outline
+
+function newGame(city) {
+  const n = Math.ceil((city.half * 2 + 160) / CELL);
+  const g = { n, off: n * CELL / 2, who: new Int16Array(n * n), top: new Float32Array(n * n), pile: new Float32Array(n * n),
+    dirty: true, buildings: [], chunks: [], active: [], moved: [], events: [], held: null, tx: 0, tz: 0,
+    started: false, left: ROUND, over: false, score: 0, throws: [] };
+  for (const c of city.b) {
+    const h = c.h / 10, s = c.s / 10, b = { i: g.buildings.length, name: c.n, x: c.x / 10, z: c.z / 10, h, chunks: [], cols: [], vol: 0, wide: s };
+    for (let k = 0; k < c.k.length; k += 3) {
+      const x = c.k[k] / 10, z = c.k[k + 1] / 10, tall = c.k[k + 2] / 10, layers = Math.max(1, Math.round(tall / s));
+      b.cols.push({ x, z, top: tall });
+      b.wide = Math.max(b.wide, 2 * Math.abs(x) + s, 2 * Math.abs(z) + s);
+      for (let l = 0; l < layers; l++) {
+        const q = { i: g.chunks.length, b, lx: x, ly: (l + .5) * tall / layers, lz: z, w: s, h: tall / layers, vol: s * s * tall / layers, loose: false, last: null };
+        g.chunks.push(q); b.chunks.push(q); b.vol += q.vol;
+      }
+    }
+    b.count = b.chunks.length;
+    home(b); g.buildings.push(b);
+  }
+  return g;
+}
+
+function home(b) {  // standing where it was built
+  Object.assign(b, { state: 'stand', broken: b.chunks.some((q) => q.loose), damage: b.damage || 0, t: 0, px: b.x, py: 0, pz: b.z, lx: 0, ly: 0, lz: 0, ax: 1, az: 0, ang: 0, spin: 0, vx: 0, vy: 0, vz: 0 });
+}
+
+// Where a point of the building is now: turned by ang around the level axis (ax, 0, az) through the pivot p
+function place(b, x, y, z, out) {
+  x -= b.lx; y -= b.ly; z -= b.lz;
+  const c = Math.cos(b.ang), s = Math.sin(b.ang), d = (b.ax * x + b.az * z) * (1 - c);
+  out.x = b.px + x * c - b.az * y * s + b.ax * d;
+  out.y = b.py + y * c + (b.az * x - b.ax * z) * s;
+  out.z = b.pz + z * c + b.ax * y * s + b.az * d;
+  return out;
+}
+function velocity(b, p, out) {  // of the point p of a moving, turning building
+  const x = p.x - b.px, y = p.y - b.py, z = p.z - b.pz;
+  out.x = b.vx - b.az * y * b.spin; out.y = b.vy + (b.az * x - b.ax * z) * b.spin; out.z = b.vz + b.ax * y * b.spin;
+  return out;
+}
+
+const cellAt = (g, x, z) => {
+  const i = Math.floor((x + g.off) / CELL), k = Math.floor((z + g.off) / CELL);
+  return i < 0 || k < 0 || i >= g.n || k >= g.n ? -1 : k * g.n + i;
+};
+const cellsUnder = (g, x, z, w, f) => {
+  for (let i = Math.floor((x - w / 2 + g.off) / CELL + .5); i < (x + w / 2 + g.off) / CELL - .5 + 1e-6; i++)
+    for (let k = Math.floor((z - w / 2 + g.off) / CELL + .5); k < (z + w / 2 + g.off) / CELL - .5 + 1e-6; k++)
+      if (i >= 0 && k >= 0 && i < g.n && k < g.n) f(k * g.n + i);
+};
+function mapStanding(g) {
+  g.who.fill(-1); g.top.fill(0);
+  for (const b of g.buildings) if (b.state === 'stand' || b.state === 'pull')
+    for (const c of b.cols) cellsUnder(g, b.x + c.x, b.z + c.z, b.wide > CELL ? Math.max(CELL, b.chunks[0].w) : CELL, (k) => { if (c.top > g.top[k]) { g.top[k] = c.top; g.who[k] = b.i; } });
+  g.dirty = false;
+}
+function standingAt(g, x, y, z) {
+  const k = cellAt(g, x, z);
+  return k >= 0 && y < g.top[k] ? g.buildings[g.who[k]] : null;
+}
+
+// ----- the player's hand
+const pullTime = (b) => .3 + Math.min(1.4, Math.cbrt(b.vol) / 75);
+function grab(g, b) {
+  if (g.held || g.left <= 0 || b.state !== 'stand') return false;
+  g.held = b; b.state = 'pull'; b.t = 0; g.tx = b.x; g.tz = b.z;
+  return true;
+}
+function letGo(g, vx, vz) {  // vx, vz: speed of the hand
+  const b = g.held;
+  if (!b) return;
+  g.held = null;
+  if (b.state === 'pull') return home(b);
+  b.by = { weapon: b, points: 0, count: 0, chain: 0, up: 1 }; g.throws.push(b.by);
+  const speed = Math.hypot(vx, vz), fast = 230 - Math.min(90, Math.cbrt(b.vol) * .9), thrown = speed > 40;
+  place(b, 0, b.h / 2, 0, b); // b.x, b.y, b.z are free once it has left the ground
+  Object.assign(b, { state: 'fly', px: b.x, py: b.y, pz: b.z, ly: b.h / 2, vy: thrown ? 8 : -40 });
+  const v = thrown ? Math.min(fast, Math.max(90, speed)) / speed : 0;
+  b.vx = vx * v; b.vz = vz * v;
+  if (thrown) { b.ax = vz / speed; b.az = -vx / speed; b.ang = -Math.abs(b.ang); b.spin = 90 / (b.h + 25); }
+}
+function cancel(g) {  // the phone took the touch away: put it back
+  if (g.held) { home(g.held); g.held = null; g.dirty = true; }
+}
+
+// ----- points: tons x bigger-than-your-weapon (1 to 5) x chain (1 to 3)
+function count(g, b, a) {  // a: what knocked b down
+  const t = a.by, up = Math.min(5, Math.max(1, b.vol / t.weapon.vol));
+  b.by = t; t.count++; t.up = Math.max(t.up, up);
+  if (a !== t.weapon) t.chain++;
+  const points = b.vol * TONS * up * Math.min(3, 1 + t.chain * .1);
+  t.points += points; g.score += points;
+}
+
+// ----- ranking: one record per name
+const rankKey = (name) => encodeURIComponent(name).replace(/[.]/g, '%2E'); // Firebase refuses . # $ [ ] / in a key
+function ranking(saved) {  // anyone can write there, so take only what looks like a record
+  return Object.entries(saved || {}).filter(([, r]) => r && typeof r.name === 'string' && Number.isFinite(r.score) && r.score > 0)
+    .map(([key, r]) => ({ key, name: r.name.slice(0, 10), score: r.score, weapon: String(r.weapon || '').slice(0, 30) }))
+    .sort((a, b) => b.score - a.score);
+}
+const better = (old, mine) => old && old.score >= mine.score ? undefined : mine; // undefined: leave it as it is
+
+// ----- breaking
+const rnd = (a) => (Math.random() - .5) * 2 * a;
+const P = {}, V = {};
+function loosen(g, q, vx, vy, vz) {
+  const b = q.b;
+  place(b, q.lx, q.ly, q.lz, P);
+  Object.assign(q, { loose: true, x: P.x, y: P.y, z: P.z, vx, vy, vz, spin: rnd(4), ang: b.ang, ax: b.ax, ay: 0, az: b.az });
+  if (Math.abs(b.ang) < .2) { const a = rnd(Math.PI); q.ax = Math.cos(a); q.az = Math.sin(a); q.ang = 0; }
+  b.count--; b.broken = true; g.active.push(q);
+}
+function shatter(g, b, keep, px, py, pz) {  // keep: how much of its speed the pieces keep; p: an extra push
+  let n = 0;
+  for (const q of b.chunks) if (!q.loose) {
+    velocity(b, place(b, q.lx, q.ly, q.lz, P), V);
+    const up = .3 + .7 * q.ly / b.h, j = 5 + q.w * .5;
+    loosen(g, q, V.x * keep + px * up + rnd(j), Math.max(-60, V.y * keep) + py + Math.random() * j, V.z * keep + pz * up + rnd(j));
+    if (n++ % 6 === 0) g.events.push({ type: 'dust', x: q.x, y: q.y, z: q.z, r: 8 + q.w });
+  }
+  if (g.held === b) g.held = null;
+  b.state = 'gone'; g.dirty = true;
+  g.events.push({ type: 'shake', size: Math.cbrt(b.vol) });
+}
+function chip(g, b, at, r, vx, vy, vz) {
+  let near = null, best = Infinity;
+  const hit = [];
+  for (const q of b.chunks) if (!q.loose) {
+    place(b, q.lx, q.ly, q.lz, P);
+    const d = Math.hypot(P.x - at.x, P.y - at.y, P.z - at.z);
+    if (d < best) { best = d; near = q; }
+    if (d < r) hit.push(q);
+  }
+  if (!hit.length && near) hit.push(near);
+  for (const q of hit) loosen(g, q, vx * .5 + rnd(18), vy * .3 + Math.random() * 25, vz * .5 + rnd(18));
+  for (const q of b.chunks) if (!q.loose) g.moved.push(q); // it is drawn as pieces from now on
+}
+function fell(g, b, a, vx, vz, power) {  // slim ones tip over, wide ones crumble
+  const v = Math.hypot(vx, vz) || 1, ex = vx / v, ez = vz / v;
+  if (g.held === b) { g.held = null; home(b); }
+  count(g, b, a);
+  // shortcut: a tower only falls whole or crumbles whole, never breaks in the middle; revisit if that looks wrong
+  if (b.h < b.wide * 1.3 || b.count < b.chunks.length * .6) return shatter(g, b, 0, ex * Math.min(35, 8 + power), 0, ez * Math.min(35, 8 + power));
+  const edge = .8 * Math.max(...b.cols.map((c) => c.x * ex + c.z * ez), b.chunks[0].w / 2);
+  Object.assign(b, { state: 'tip', px: b.x + ex * edge, py: 0, pz: b.z + ez * edge, lx: ex * edge, ly: 0, lz: ez * edge, ax: ez, az: -ex, ang: 0, spin: .25 + Math.min(.7, power * .012) });
+  g.dirty = true;
+}
+// a (moving) runs into b (standing). True if b gives way
+function crash(g, a, b, at, vx, vy, vz) {
+  const speed = Math.hypot(vx, vy, vz), power = a.vol * speed / b.vol;
+  const px = at.x, py = at.y, pz = at.z;
+  b.damage += power; b.by = a.by;
+  g.events.push({ type: 'dust', x: px, y: py, z: pz, r: 10 + Math.cbrt(a.vol) * .5 }, { type: 'hit', size: Math.cbrt(Math.min(a.vol, b.vol)) });
+  chip(g, b, { x: px, y: py, z: pz }, Math.cbrt(a.vol) * .5, vx, vy, vz);
+  if (b.damage < TOUGH && b.count >= b.chunks.length * .6) return false;
+  fell(g, b, a, vx, vz, power);
+  return true;
+}
+
+// ----- one tick
+const at = {}, sp = {};
+function step(g, dt) {
+  if (g.dirty) mapStanding(g);
+  if (g.started && g.left > 0) {
+    g.left = Math.max(0, g.left - dt);
+    if (g.left === 0) cancel(g); // too late to throw it
+  }
+  const held = g.held;
+  if (held) {
+    if (held.state === 'pull') {
+      held.t += dt / pullTime(held);
+      const t = Math.min(1, held.t), shake = .4 + t * 1.2;
+      held.px = held.x + rnd(shake); held.pz = held.z + rnd(shake); held.py = 8 * t * t;
+      if (Math.random() < .3) g.events.push({ type: 'dust', x: held.x + rnd(held.wide / 2), y: 2, z: held.z + rnd(held.wide / 2), r: 7 });
+      if (held.t >= 1) { held.state = 'held'; g.started = true; held.px = held.x; held.pz = held.z; g.dirty = true; g.events.push({ type: 'pulled', b: held }, { type: 'shake', size: Math.cbrt(held.vol) }); }
+    } else {
+      const k = 260 / (1 + Math.cbrt(held.vol) / 60), c = 2 * Math.sqrt(k);
+      held.vx += ((g.tx - held.px) * k - held.vx * c) * dt; held.vz += ((g.tz - held.pz) * k - held.vz * c) * dt;
+      held.px += held.vx * dt; held.pz += held.vz * dt; held.py += (HOLD - held.py) * Math.min(1, dt * 9);
+      const v = Math.hypot(held.vx, held.vz);
+      if (v > 5) { held.ax = -held.vz / v; held.az = held.vx / v; }
+      held.ang += (Math.min(.4, v * .002) - held.ang) * Math.min(1, dt * 10); // the top lags behind
+    }
+  }
+  for (const b of g.buildings) {
+    if (b.state === 'fly') {
+      b.vy -= GRAVITY * dt; b.px += b.vx * dt; b.py += b.vy * dt; b.pz += b.vz * dt; b.ang += b.spin * dt;
+      for (const q of b.chunks) {
+        if (b.state !== 'fly') break;
+        if (q.loose) continue;
+        place(b, q.lx, q.ly, q.lz, at);
+        if (at.y < q.h * .3) { shatter(g, b, .55, 0, 14, 0); break; }
+        if (g.dirty) mapStanding(g);
+        const o = standingAt(g, at.x, at.y, at.z);
+        if (!o) continue;
+        const gave = crash(g, b, o, at, b.vx, b.vy, b.vz), left = b.vol / (b.vol + .5 * o.vol);
+        b.vx *= left; b.vy *= left; b.vz *= left;
+        if (!gave || Math.hypot(b.vx, b.vz) < 45) shatter(g, b, gave ? .8 : .3, 0, 8, 0);
+      }
+    } else if (b.state === 'tip') {
+      b.spin += 2.2 * GRAVITY / b.h * Math.sin(b.ang + .06) * dt; b.ang += b.spin * dt;
+      for (const q of b.chunks) {
+        if (b.state !== 'tip') break;
+        if (q.loose) continue;
+        place(b, q.lx, q.ly, q.lz, at);
+        if (g.dirty) mapStanding(g);
+        const o = standingAt(g, at.x, at.y, at.z);
+        if (!o) continue;
+        velocity(b, at, sp);
+        // the whole falling mass leans on it, so count at least a firm push
+        const v = Math.hypot(sp.x, sp.y, sp.z), firm = Math.max(1, 12 / (v || 1));
+        if (crash(g, b, o, at, sp.x * firm, sp.y * firm, sp.z * firm)) b.spin *= b.vol / (b.vol + .3 * o.vol);
+        else shatter(g, b, 1, 0, 0, 0);
+      }
+      if (b.state === 'tip' && b.ang > 1.35) shatter(g, b, .7, 0, 6, 0);
+    }
+  }
+  if (g.dirty) mapStanding(g);
+  let n = 0;
+  for (const q of g.active) {
+    q.vy -= GRAVITY * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt; q.ang += q.spin * dt;
+    const cell = cellAt(g, q.x, q.z), floor = (cell < 0 ? 0 : g.pile[cell]) + q.h * .35;
+    const o = standingAt(g, q.x, q.y, q.z);
+    if (o && o !== q.b && o !== q.last) {  // each piece hurts a building once
+      q.last = o;
+      o.damage += .5 * q.vol * Math.hypot(q.vx, q.vy, q.vz) / o.vol;
+      if (o.damage >= TOUGH) { fell(g, o, q.b, q.vx, q.vz, 5); if (g.dirty) mapStanding(g); }
+      else { q.vx *= -.3; q.vz *= -.3; }
+    }
+    let rest = false;
+    if (q.y < floor) {
+      q.y = floor;
+      if (q.vy < -25) { if (q.w > 6 && Math.random() < .25) g.events.push({ type: 'dust', x: q.x, y: q.y, z: q.z, r: 5 + q.w * .7 }); q.vy *= -.22; q.vx *= .6; q.vz *= .6; q.spin *= .6; }
+      else { q.vy = 0; q.vx *= .85; q.vz *= .85; q.spin *= .8; rest = Math.hypot(q.vx, q.vz) < 5; }
+    }
+    g.moved.push(q);
+    if (rest) {
+      const add = q.h * .5 * Math.min(1, q.w * q.w / (CELL * CELL));
+      if (q.w < CELL) { if (cell >= 0) g.pile[cell] += add; } else cellsUnder(g, q.x, q.z, q.w, (k) => { g.pile[k] += add; });
+    } else g.active[n++] = q;
+  }
+  g.active.length = n;
+  // what was already flying at the bell still counts
+  if (g.left === 0 && !n && !g.buildings.some((b) => b.state === 'fly' || b.state === 'tip')) g.over = true;
+}
+// ===== LOGIC END
+
+const canvas3d = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+document.body.prepend(canvas3d.domElement);
+canvas3d.shadowMap.enabled = true;
+canvas3d.shadowMap.type = THREE.PCFSoftShadowMap;
+canvas3d.shadowMap.autoUpdate = false; // redrawn only when something moved
+const SKY = 0xb7cfda, city = window.CITY;
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(42, 1, 5, 4000);
+scene.background = new THREE.Color(SKY);
+scene.fog = new THREE.Fog(SKY, 700, 1900);
+scene.add(new THREE.HemisphereLight(0xdcebf5, 0x8a7a68, 1.7));
+const sun = new THREE.DirectionalLight(0xffe2b8, 3);
+sun.position.set(-330, 420, 260);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -420, right: 420, top: 420, bottom: -420, near: 10, far: 1300 });
+sun.shadow.normalBias = 1.2;
+scene.add(sun);
+
+// One picture for every facade: 4 floors by 4 windows, 12 m wide. Its corner is bare wall, used for roofs
+const paint = document.createElement('canvas');
+paint.width = paint.height = 256;
+const ink = paint.getContext('2d');
+ink.fillStyle = '#fff'; ink.fillRect(0, 0, 256, 256);
+for (let i = 0; i < 4; i++) for (let k = 0; k < 4; k++) {
+  ink.fillStyle = ['#5d7386', '#6f8798', '#536778', '#8298a5'][(i * 3 + k * 5) % 4];
+  ink.fillRect(i * 64 + 10, k * 64 + 14, 44, 34);
+}
+const facade = new THREE.CanvasTexture(paint);
+facade.wrapS = facade.wrapT = THREE.RepeatWrapping;
+facade.colorSpace = THREE.SRGBColorSpace;
+facade.anisotropy = 4;
+const TILE = 12, material = new THREE.MeshLambertMaterial({ map: facade, vertexColors: true });
+
+// Flat rings with holes -> triangles facing the way the ring turns
+function triangles(rings, emit) {
+  const all = rings.flat(), n = new THREE.Vector3(), o = rings[0];
+  o.forEach((a, i) => { const b = o[(i + 1) % o.length]; n.x += (a.y - b.y) * (a.z + b.z); n.y += (a.z - b.z) * (a.x + b.x); n.z += (a.x - b.x) * (a.y + b.y); });
+  if (n.lengthSq() < 1e-6) return;
+  n.normalize();
+  const x = Math.abs(n.x), y = Math.abs(n.y), z = Math.abs(n.z);
+  const flat = (p) => y >= x && y >= z ? new THREE.Vector2(p.z, p.x) : x >= z ? new THREE.Vector2(p.y, p.z) : new THREE.Vector2(p.x, p.y);
+  const side = y >= x && y >= z ? n.y : x >= z ? n.x : n.z;
+  const flats = rings.map((r) => r.map(flat));
+  for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(flats[0], flats.slice(1))) {
+    const f = flats.flat(), ccw = (f[b].x - f[a].x) * (f[c].y - f[a].y) - (f[b].y - f[a].y) * (f[c].x - f[a].x) > 0;
+    emit(all[a], all[ccw === side > 0 ? b : c], all[ccw === side > 0 ? c : b], n);
+  }
+}
+const points3 = (r) => { const out = []; for (let i = 0; i < r.length; i += 3) out.push(new THREE.Vector3(r[i] / 10, r[i + 1] / 10, r[i + 2] / 10)); return out; };
+const points2 = (r) => { const out = []; for (let i = 0; i < r.length; i += 2) out.push(new THREE.Vector3(r[i] / 10, 0, r[i + 1] / 10)); return out; };
+function geometry(pos, nor, uv, col) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  if (col) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return g;
+}
+
+const WALLS = [0xe8e2d6, 0xd3d8da, 0xcbbfae, 0xf2eee6, 0xb7c2c8, 0xd9b9a0, 0xc4cbbd].map((c) => new THREE.Color(c)), GLASS = new THREE.Color(0x9cc0d4);
+const colorOf = (b, i) => b.h > 900 ? GLASS : WALLS[(i * 7 + b.h) % WALLS.length];
+const shapes = city.b.map((b, i) => {
+  const pos = [], nor = [], uv = [], col = [], wall = colorOf(b, i), roof = wall.clone().multiplyScalar(.78);
+  for (const rings of b.p) triangles(rings.map(points3), (p, q, r, n) => {
+    const up = Math.abs(n.y) > .5, l = Math.hypot(n.x, n.z) || 1;
+    for (const v of [p, q, r]) {
+      pos.push(v.x, v.y, v.z); nor.push(n.x, n.y, n.z);
+      up ? uv.push(.01, .01) : uv.push((v.x * -n.z + v.z * n.x) / l / TILE, v.y / TILE);
+      col.push(...(up ? roof : wall).toArray());
+    }
+  });
+  return geometry(pos, nor, uv, col);
+});
+// All whole buildings are drawn in one go: hundreds of separate meshes are too slow. Building i is instance i
+const whole = new THREE.BatchedMesh(shapes.length, shapes.reduce((n, s) => n + s.attributes.position.count, 0), 0, material);
+whole.castShadow = whole.receiveShadow = true;
+whole.frustumCulled = whole.perObjectFrustumCulled = whole.sortObjects = false;
+for (const s of shapes) whole.addInstance(whole.addGeometry(s));
+scene.add(whole);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0xa9aba3 }));
+ground.receiveShadow = true;
+scene.add(ground);
+{
+  const pos = [], nor = [];
+  for (const r of city.roads) triangles(r.map(points2), (a, b, c, n) => { for (const v of n.y > 0 ? [a, b, c] : [a, c, b]) { pos.push(v.x, .15, v.z); nor.push(0, 1, 0); } });
+  const roads = new THREE.Mesh(geometry(pos, nor), new THREE.MeshLambertMaterial({ color: 0x646b73, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  roads.receiveShadow = true;
+  scene.add(roads);
+}
+
+// Broken buildings are drawn as boxes. A piece gets its box the first time it is drawn
+let game = newGame(city);
+const boxes = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ map: facade }), game.chunks.length);
+boxes.castShadow = boxes.receiveShadow = true;
+boxes.frustumCulled = false;
+boxes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+boxes.count = 0;
+const tint = new THREE.Color();
+boxes.setColorAt(0, tint); // makes room for the colours
+scene.add(boxes);
+const earth = new THREE.MeshLambertMaterial({ color: 0x4b3d31, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+const holes = new THREE.Group();
+scene.add(holes);
+
+// Dust: soft round points
+const PUFFS = 260, puffs = Array.from({ length: PUFFS }, () => ({ age: 1, life: 1 }));
+let nextPuff = 0;
+const puffAt = new THREE.BufferAttribute(new Float32Array(PUFFS * 3), 3), puffLook = new THREE.BufferAttribute(new Float32Array(PUFFS * 2), 2);
+const dustShape = new THREE.BufferGeometry().setAttribute('position', puffAt).setAttribute('look', puffLook);
+const dustPaint = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { zoom: { value: 1 } },
+  vertexShader: 'attribute vec2 look; uniform float zoom; varying float a; void main() { vec4 p = modelViewMatrix * vec4(position, 1.); a = look.y; gl_PointSize = look.x * zoom / -p.z; gl_Position = projectionMatrix * p; }',
+  fragmentShader: 'varying float a; void main() { float d = length(gl_PointCoord - .5) * 2.; gl_FragColor = vec4(.86, .81, .74, a * smoothstep(1., .2, d)); }' });
+const dust = new THREE.Points(dustShape, dustPaint);
+dust.frustumCulled = false;
+scene.add(dust);
+
+// ----- camera
+const view = { x: 10, z: 0, yaw: -.45, tilt: .85, far: innerWidth < innerHeight ? 900 : 640 };
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let shake = 0, slow = 0;
+function aim() {
+  view.x = Math.max(-300, Math.min(300, view.x)); view.z = Math.max(-300, Math.min(300, view.z));
+  view.far = Math.max(180, Math.min(1100, view.far)); view.tilt = Math.max(.35, Math.min(1.45, view.tilt));
+  const c = Math.cos(view.tilt) * view.far, j = calm ? 0 : shake;
+  camera.position.set(view.x + Math.sin(view.yaw) * c + rnd(j), 20 + Math.sin(view.tilt) * view.far + rnd(j), view.z + Math.cos(view.yaw) * c + rnd(j));
+  camera.lookAt(view.x, 20, view.z);
+  camera.updateMatrixWorld();
+}
+let sharp = Math.min(devicePixelRatio, 2);
+function resize() {
+  canvas3d.setPixelRatio(sharp);
+  canvas3d.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight;
+  camera.fov = innerWidth < innerHeight ? 52 : 42;
+  camera.updateProjectionMatrix();
+  dustPaint.uniforms.zoom.value = innerHeight * sharp / Math.tan(camera.fov * Math.PI / 360) / 2;
+}
+addEventListener('resize', resize);
+resize();
+
+// ----- fingers and mouse
+const ray = new THREE.Raycaster(), spot = new THREE.Vector3(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+function lookFrom(x, y) { ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), camera); }
+function onPlane(x, y, height) { lookFrom(x, y); plane.constant = -height; return ray.ray.intersectPlane(plane, spot); }
+function pick() {  // broken ones are hidden, but their old outline can still be grabbed
+  game.buildings.forEach((b, i) => whole.setVisibleAt(i, b.state === 'stand'));
+  const hit = ray.intersectObject(whole, false)[0];
+  game.buildings.forEach((b, i) => whole.setVisibleAt(i, !b.broken));
+  return hit && game.buildings[hit.batchId];
+}
+const fingers = new Map();
+let mode = '', trail = [], since = 0, startX = 0, startY = 0, two = null;
+const pair = () => { const [a, b] = fingers.values(); return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) || 1, r: Math.atan2(b.y - a.y, b.x - a.x) }; };
+function slide(x0, y0, x1, y1) {
+  const a = onPlane(x0, y0, 0)?.clone(), b = onPlane(x1, y1, 0);
+  if (!a || !b || a.distanceTo(b) > view.far) return;
+  view.x += a.x - b.x; view.z += a.z - b.z; aim();
+}
+function pointHand(e) {
+  const p = onPlane(e.clientX, e.clientY, HOLD);
+  if (!p) return;
+  game.tx = Math.max(-420, Math.min(420, p.x)); game.tz = Math.max(-420, Math.min(420, p.z));
+  trail.push({ t: e.timeStamp, x: game.tx, z: game.tz });
+  while (trail.length > 2 && e.timeStamp - trail[0].t > 90) trail.shift();
+}
+const el = canvas3d.domElement;
+el.addEventListener('contextmenu', (e) => e.preventDefault());
+el.addEventListener('pointerdown', (e) => {
+  try { el.setPointerCapture(e.pointerId); } catch { /* the finger is already gone */ }
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (fingers.size === 1) {
+    startX = e.clientX; startY = e.clientY; since = e.timeStamp; trail = [];
+    if (e.button === 2) { mode = 'turn'; return; }
+    lookFrom(e.clientX, e.clientY);
+    const b = pick();
+    mode = b && grab(game, b) ? 'hand' : 'slide';
+    if (mode === 'hand') hand = e.pointerId;
+  } else if (fingers.size === 2 && !(mode === 'hand' && game.held?.state === 'held')) {
+    if (mode === 'hand') letGo(game, 0, 0);
+    mode = 'two'; two = pair();
+  }
+});
+let hand = 0;
+el.addEventListener('pointermove', (e) => {
+  const f = fingers.get(e.pointerId);
+  if (!f) return;
+  const x = f.x, y = f.y;
+  f.x = e.clientX; f.y = e.clientY;
+  if (mode === 'hand' && e.pointerId === hand) {
+    // a quick swipe that starts on a building moves the map instead
+    if (game.held?.state === 'pull' && e.timeStamp - since < 180 && Math.hypot(f.x - startX, f.y - startY) > 12) { letGo(game, 0, 0); mode = 'slide'; }
+    else pointHand(e);
+  }
+  if (mode === 'slide') slide(x, y, f.x, f.y);
+  else if (mode === 'turn') { view.yaw -= (f.x - x) * .006; view.tilt += (f.y - y) * .005; aim(); }
+  else if (mode === 'two' && fingers.size === 2) {
+    const p = pair();
+    let r = p.r - two.r;
+    if (Math.abs(r) > Math.PI) r -= Math.sign(r) * 2 * Math.PI;
+    slide(two.x, two.y, p.x, p.y);
+    view.far *= two.d / p.d; view.yaw += r; two = p; aim();
+  }
+});
+function lift(e, taken) {
+  if (!fingers.delete(e.pointerId)) return;
+  if (mode === 'hand' && e.pointerId === hand) {
+    if (taken) { cancel(game); }
+    else {
+      const a = trail[0], b = trail[trail.length - 1], s = a && b && (b.t - a.t) / 1000;
+      const still = !b || e.timeStamp - b.t > 90; // the finger stopped before it left
+      // the hand crosses the city far faster than a building should: scale it down
+      letGo(game, still || !s ? 0 : (b.x - a.x) / s * .25, still || !s ? 0 : (b.z - a.z) / s * .25);
+    }
+    mode = '';
+  }
+  if (!fingers.size) mode = '';
+  else if (mode === 'two') mode = 'rest';
+}
+el.addEventListener('pointerup', (e) => lift(e, false));
+el.addEventListener('pointercancel', (e) => lift(e, true));
+el.addEventListener('wheel', (e) => { e.preventDefault(); view.far *= Math.exp(e.deltaY * .001); aim(); }, { passive: false });
+
+// ----- drawing
+const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), AX = new THREE.Vector3(), S = new THREE.Vector3(), O = new THREE.Vector3();
+function drawBox(q) {
+  if (q.box === undefined) {
+    q.box = boxes.count++;
+    boxes.setColorAt(q.box, tint.copy(colorOf(city.b[q.b.i], q.b.i)).multiplyScalar(.82 + (q.i * 37 % 10) / 50));
+    boxes.instanceColor.needsUpdate = true;
+  }
+  const b = q.b, s = q.loose ? q : b;
+  if (q.loose) O.set(q.x, q.y, q.z); else place(b, q.lx, q.ly, q.lz, O);
+  AX.set(s.ax, 0, s.az);
+  boxes.setMatrixAt(q.box, M.compose(O, Q.setFromAxisAngle(AX, s.ang), S.set(q.w * .97, q.h * .97, q.w * .97)));
+}
+function digHole(b) {
+  const shape = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), m = new THREE.InstancedMesh(shape, earth, b.cols.length);
+  // b.x and b.z change once it flies, so take the drawn city's own numbers
+  b.cols.forEach((c, i) => m.setMatrixAt(i, M.makeScale(b.chunks[0].w * 1.05, 1, b.chunks[0].w * 1.05).setPosition(city.b[b.i].x / 10 + c.x, .3, city.b[b.i].z / 10 + c.z)));
+  m.receiveShadow = true;
+  holes.add(m);
+}
+function react(e) {
+  if (e.type === 'dust') {
+    Object.assign(puffs[nextPuff], { x: e.x, y: e.y, z: e.z, r: e.r, age: 0, life: 1 + Math.random() * 1.2, vx: rnd(9), vy: 3 + Math.random() * 7, vz: rnd(9) });
+    nextPuff = (nextPuff + 1) % PUFFS;
+  } else if (e.type === 'shake') shake = Math.min(9, Math.max(shake, e.size * .1));
+  else if (e.type === 'hit') { shake = Math.min(9, Math.max(shake, e.size * .13)); if (e.size > 25) slow = .1; }
+  else if (e.type === 'pulled') digHole(e.b);
+}
+function draw(dt) {
+  for (const e of game.events.splice(0)) react(e);
+  let moved = game.moved.length > 0;
+  game.buildings.forEach((b, i) => {
+    const still = b.state === 'stand' || b.state === 'gone';
+    if (still && b.drawn === b.state + b.broken) return;
+    b.drawn = still ? b.state + b.broken : ''; moved = true;
+    whole.setVisibleAt(i, !b.broken);
+    if (!b.broken) { place(b, 0, 0, 0, O); whole.setMatrixAt(i, M.compose(O, Q.setFromAxisAngle(AX.set(b.ax, 0, b.az), b.ang), S.set(1, 1, 1))); }
+    else if (!still) for (const q of b.chunks) if (!q.loose) game.moved.push(q);
+  });
+  if (game.moved.length) { for (const q of game.moved) drawBox(q); game.moved.length = 0; boxes.instanceMatrix.needsUpdate = true; }
+  if (moved) canvas3d.shadowMap.needsUpdate = true;
+  puffs.forEach((p, i) => {
+    p.age += dt / p.life;
+    if (p.age >= 1) { puffLook.setXY(i, 0, 0); return; }
+    p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+    puffAt.setXYZ(i, p.x, p.y, p.z);
+    puffLook.setXY(i, p.r * (1.2 + 2.4 * Math.sqrt(p.age)), .55 * (1 - p.age));
+  });
+  puffAt.needsUpdate = puffLook.needsUpdate = true;
+  if (shake > .02) { aim(); shake *= Math.exp(-dt * 6); } else if (shake) { shake = 0; aim(); }
+  canvas3d.render(scene, camera);
+}
+const $ = (id) => document.getElementById(id);
+const tons = (t) => t < 1e4 ? Math.round(t).toLocaleString() + 'トン' : t < 1e8 ? (t / 1e4).toFixed(t < 1e5 ? 1 : 0) + '万トン' : (t / 1e8).toFixed(2) + '億トン';
+const nameOf = (b) => b.name || `高さ${Math.round(b.h)}mのビル`;
+const put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
+let shown = false;
+
+// All reading and writing stays under this node: the database is shared with other apps
+const APP_ROOT = 'tokyo-nage';
+let records = null;
+try {
+  firebase.initializeApp({ apiKey: 'AIzaSyClcn7gdyPAnO3J9Ho8_yAc59vlwb7i5II', authDomain: 'kakeibo-family-874a4.firebaseapp.com',
+    databaseURL: 'https://kakeibo-family-874a4-default-rtdb.asia-southeast1.firebasedatabase.app', projectId: 'kakeibo-family-874a4', appId: '1:1037397086146:web:bf832935bd57e8c260505b' });
+  records = firebase.database().ref(`${APP_ROOT}/scores/shibuya`);
+} catch { /* no connection: the game still works, only the ranking does not */ }
+const soon = (p) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 8000))]);
+const memory = { get name() { try { return localStorage.getItem('tokyo-nage-name') || ''; } catch { return ''; } }, set name(v) { try { localStorage.setItem('tokyo-nage-name', v); } catch { /* private window */ } } };
+const OFFLINE = 'ランキングにつながりませんでした';
+
+async function list(ol, note) {
+  const old = note.textContent;
+  try {
+    if (!records) throw new Error('offline');
+    const rows = ranking((await soon(records.get())).val()), me = memory.name && rankKey(memory.name);
+    ol.replaceChildren(...rows.map((r, i) => ({ ...r, i })).filter((r) => r.i < 10 || r.key === me).map((r) => {
+      const li = document.createElement('li'), put = (tag, text) => { const e = document.createElement(tag); e.textContent = text; li.append(e); };
+      put('span', r.i + 1); put('span', r.name); put('span', tons(r.score));
+      if (r.weapon) put('small', `最高の1投：${r.weapon}`);
+      li.classList.toggle('me', r.key === me);
+      return li;
+    }));
+    if (!rows.length) note.textContent = 'まだ記録がありません'; else if (note.textContent === old && note.id === 'table-note') note.textContent = '';
+  } catch { note.textContent = OFFLINE; }
+}
+
+let mine = null, sent = null; // this round's record; and where it went, with what was there before
+async function send(name) {
+  const round = mine, record = { ...mine, name, at: firebase.database.ServerValue.TIMESTAMP }, spot = records.child(rankKey(name));
+  const before = (await soon(spot.get())).val(), done = await soon(spot.transaction((old) => better(old, record)));
+  if (round === mine) sent = done.committed ? { spot, before, name } : null;
+  return done.committed;
+}
+function askName() { $('entry').hidden = false; $('rename').hidden = true; $('name').value = memory.name; }
+async function submit(name) {
+  const round = mine, button = $('entry').querySelector('button');
+  button.disabled = $('rename').disabled = true;
+  put('sent', '送っています…');
+  let text;
+  try {
+    if (!records) throw new Error('offline');
+    if (sent && sent.name !== name) { await soon(sent.spot.set(sent.before)); sent = null; } // the name was changed: take the first entry back
+    text = await send(name) ? '記録を載せました' : '自己ベストには届きませんでした';
+    memory.name = name;
+    if (round === mine) { $('entry').hidden = true; $('rename').hidden = false; }
+  } catch { text = OFFLINE; if (round === mine) askName(); }
+  button.disabled = $('rename').disabled = false;
+  if (round !== mine) return; // a new round has begun
+  put('sent', text);
+  if (text !== OFFLINE) await list($('ranks'), $('sent'));
+}
+function enter(best) {  // the round is over
+  mine = { score: Math.round(game.score), weapon: best.weapon ? nameOf(best.weapon) : '' }; sent = null;
+  $('ranks').replaceChildren(); put('sent', '');
+  $('entry').hidden = $('rename').hidden = true;
+  if (!mine.score) return list($('ranks'), $('sent'));
+  if (memory.name) submit(memory.name); else { askName(); list($('ranks'), $('sent')); }
+}
+
+function board() {
+  const s = Math.ceil(game.left), t = game.throws.at(-1);
+  put('time', `残り ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
+  $('time').classList.toggle('late', s <= 10);
+  put('score', tons(game.score));
+  put('throw', t?.count ? `+${tons(t.points)}` + (t.up >= 1.1 ? ` 格上${t.up.toFixed(1)}倍` : '') + (t.chain ? ` 連鎖${t.chain}` : '') : '');
+  $('ranking').hidden = game.started && !game.over;
+  if (!game.over || shown) return;
+  shown = true;
+  const best = game.throws.reduce((a, b) => b.points > a.points ? b : a, { points: 0 });
+  put('total', tons(game.score));
+  put('fallen', `${game.throws.reduce((n, t) => n + t.count, 0)}棟を破壊`);
+  put('best', best.points ? `最高の1投：${nameOf(best.weapon)}で${tons(best.points)}` : '');
+  $('result').showModal();
+  $('next').focus();
+  enter(best);
+}
+function restore() {
+  shown = false;
+  game = newGame(city);
+  holes.clear();
+  boxes.count = 0;
+  for (const p of puffs) p.age = 1;
+  mode = '';
+}
+$('reset').addEventListener('click', () => { if (game.started && !game.over) $('ask').showModal(); else restore(); });
+$('again').addEventListener('click', () => { $('ask').close(); restore(); });
+$('go-on').addEventListener('click', () => $('ask').close());
+$('next').addEventListener('click', () => { $('result').close(); restore(); });
+$('entry').addEventListener('submit', (e) => { e.preventDefault(); const name = $('name').value.trim(); if (name) submit(name); });
+$('rename').addEventListener('click', () => { askName(); $('name').select(); });
+$('ranking').addEventListener('click', () => { $('table').showModal(); put('table-note', '読み込み中…'); list($('table-ranks'), $('table-note')); });
+$('close').addEventListener('click', () => $('table').close());
+$('look').addEventListener('click', () => $('result').close());
+
+const meter = document.getElementById('fps');
+meter.hidden = !location.search.includes('fps') && location.hash !== '#fps';
+let before = 0, owed = 0, frames = 0, spent = 0;
+function loop(now) {
+  requestAnimationFrame(loop);
+  const real = (now - before) / 1000, dt = Math.min(.05, real);
+  before = now;
+  if (!$('ask').open) owed += dt * (slow > 0 ? .25 : 1); // the clock waits for the answer
+  slow -= dt;
+  for (; owed >= 1 / 60; owed -= 1 / 60) step(game, 1 / 60);
+  draw(dt);
+  board();
+  if (real < .5) { frames++; spent += real; } // longer gaps mean the page was in the background
+  if (spent > 1) {
+    const fps = frames / spent;
+    if (!meter.hidden) meter.textContent = `${fps.toFixed(0)} fps  画質 ${sharp.toFixed(2)}  破片 ${game.active.length}`;
+    if (fps < 40 && sharp > 1) { sharp = Math.max(1, sharp - .25); resize(); } // too heavy: draw fewer dots
+    frames = spent = 0;
+  }
+}
+restore();
+aim();
+document.getElementById('message').remove();
+requestAnimationFrame((t) => { before = t; loop(t); });
+if (!meter.hidden) window.debug = { get game() { return game; }, view, aim, canvas3d, camera }; // for measuring only
+</script>
+</body>
+</html>

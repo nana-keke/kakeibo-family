@@ -10,6 +10,7 @@ const KOE = {
 "うしろから、おいかけてね！":'7b24c04e1e.mp3',
 "おいもを抜いてね！":'16342f2bf5.mp3',
 "おうちに、かえろう！":'5b73b4b49c.mp3',
+"おうちの ひとを よんでね":'9973d43640.mp3',
 "おきゃくさんを のせて いこう！":'584a242beb.mp3',
 "おしているあいだ、うかぶよ！":'340f79da93.mp3',
 "おてがみに、ぺったん！":'b3eb6e0956.mp3',
@@ -209,8 +210,8 @@ if (speech) {
     try {
       if (!KOE[u.text]) throw 0
       wake()
+      // file.ok は見ない。アプリの中（asobi:）では成功でも立たないことがある。読めない時は次の行が失敗して端末の声に戻る
       const file = await fetch(base+KOE[u.text])
-      if (!file.ok) throw 0
       const sound = await ctx.decodeAudioData(await file.arrayBuffer())
       if (mine !== turn) return
       playing = ctx.createBufferSource()

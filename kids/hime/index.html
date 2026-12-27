@@ -591,6 +591,7 @@ document.addEventListener('click',e => {
 },true)
 home()
 </script>
+<script>if (!document.documentElement.hasAttribute('data-zenbu')) document.querySelector('#menu').dataset.next = 'sentaku'</script>
 <script>
 new MutationObserver(() => {
   const again = document.querySelector('#again')

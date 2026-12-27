@@ -35,7 +35,8 @@ dialog .note:empty { display: none; }
 dialog button.plain { min-height: 44px; margin-top: 4px; background: none; font-size: 14px; font-weight: 400; text-decoration: underline; }
 [hidden] { display: none !important; }
 #ranking { position: fixed; right: calc(12px + env(safe-area-inset-right)); top: calc(70px + env(safe-area-inset-top)); min-height: 48px; padding: 0 20px; border: 0; border-radius: 24px; background: #fff; box-shadow: 0 2px 10px #0004; cursor: pointer; }
-#ranking:focus-visible, dialog input:focus-visible { outline: 3px solid #d7263d; outline-offset: 2px; }
+#sound { position: fixed; right: calc(12px + env(safe-area-inset-right)); bottom: calc(52px + env(safe-area-inset-bottom)); min-width: 48px; min-height: 48px; padding: 0 16px; border: 0; border-radius: 24px; background: #fff; box-shadow: 0 2px 10px #0004; cursor: pointer; }
+#sound:focus-visible, #ranking:focus-visible, dialog input:focus-visible { outline: 3px solid #d7263d; outline-offset: 2px; }
 dialog button:focus-visible { outline: 3px solid #17202a; outline-offset: 2px; }
 #reset { position: fixed; right: calc(12px + env(safe-area-inset-right)); top: calc(12px + env(safe-area-inset-top)); min-height: 48px; padding: 0 20px; border: 0; border-radius: 24px; background: #fff; box-shadow: 0 2px 10px #0004; cursor: pointer; }
 #reset:focus-visible { outline: 3px solid #d7263d; outline-offset: 2px; }
@@ -49,6 +50,7 @@ dialog button:focus-visible { outline: 3px solid #17202a; outline-offset: 2px; }
 <p id="message">街を読み込み中…</p>
 <button id="reset" type="button">街を戻す</button>
 <button id="ranking" type="button">ランキング</button>
+<button id="sound" type="button">音を消す</button>
 <p id="credit">「3D都市モデル（Project PLATEAU）渋谷区（2025年度）」（国土交通省）を加工して作成</p>
 <div id="hud"><div id="time"></div><div id="score"></div><div id="throw"></div></div>
 <div id="fps" hidden></div>
@@ -146,6 +148,7 @@ function letGo(g, vx, vz) {  // vx, vz: speed of the hand
   g.held = null;
   if (b.state === 'pull') return home(b);
   b.by = { weapon: b, points: 0, count: 0, chain: 0, up: 1 }; g.throws.push(b.by);
+  g.events.push({ type: 'thrown', size: Math.cbrt(b.vol) });
   const speed = Math.hypot(vx, vz), fast = 230 - Math.min(90, Math.cbrt(b.vol) * .9), thrown = speed > 40;
   place(b, 0, b.h / 2, 0, b); // b.x, b.y, b.z are free once it has left the ground
   Object.assign(b, { state: 'fly', px: b.x, py: b.y, pz: b.z, ly: b.h / 2, vy: thrown ? 8 : -40 });
@@ -195,7 +198,7 @@ function shatter(g, b, keep, px, py, pz) {  // keep: how much of its speed the p
   }
   if (g.held === b) g.held = null;
   b.state = 'gone'; g.dirty = true;
-  g.events.push({ type: 'shake', size: Math.cbrt(b.vol) });
+  g.events.push({ type: 'shake', size: Math.cbrt(b.vol), broke: true });
 }
 function chip(g, b, at, r, vx, vy, vz) {
   let near = null, best = Infinity;
@@ -238,7 +241,7 @@ function step(g, dt) {
   if (g.dirty) mapStanding(g);
   if (g.started && g.left > 0) {
     g.left = Math.max(0, g.left - dt);
-    if (g.left === 0) cancel(g); // too late to throw it
+    if (g.left === 0) { cancel(g); g.events.push({ type: 'bell' }); } // too late to throw it
   }
   const held = g.held;
   if (held) {
@@ -543,6 +546,69 @@ el.addEventListener('pointerup', (e) => lift(e, false));
 el.addEventListener('pointercancel', (e) => lift(e, true));
 el.addEventListener('wheel', (e) => { e.preventDefault(); view.far *= Math.exp(e.deltaY * .001); aim(); }, { passive: false });
 
+// ----- sound: all made here from noise and falling tones. size is the cube root of the volume, about 8 to 95
+function makeSound(ctx) {
+  const out = ctx.createDynamicsCompressor(), master = ctx.createGain(), hiss = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), wave = hiss.getChannelData(0);
+  for (let i = 0; i < wave.length; i++) wave[i] = Math.random() * 2 - 1;
+  out.threshold.value = -16; out.ratio.value = 14; out.attack.value = .002; out.release.value = .18;
+  master.gain.value = .6;
+  out.connect(master).connect(ctx.destination);
+  let voices = 0;
+  const last = {};
+  const free = (kind, gap) => { const t = ctx.currentTime; if (voices > 36 || t - (last[kind] ?? -9) < gap) return false; last[kind] = t; return true; };
+  function play(node, t, len, vol, attack) {
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(.0001, t + len);
+    node.connect(g).connect(out);
+    return g;
+  }
+  function start(source, t, len, ...at) { voices++; source.onended = () => { voices--; }; source.start(t, ...at); source.stop(t + len); }
+  function noise(t, type, from, to, len, vol, attack = .004) {
+    const n = ctx.createBufferSource(), f = ctx.createBiquadFilter();
+    n.buffer = hiss; n.loop = true; f.type = type;
+    f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(to, t + len);
+    play(n.connect(f), t, len, vol, attack); start(n, t, len, Math.random() * 1.9);
+  }
+  function tone(t, from, to, len, vol, type = 'sine') {
+    const o = ctx.createOscillator();
+    o.type = type; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + len);
+    play(o, t, len, vol, .004); start(o, t, len);
+  }
+  // phone speakers lose everything below about 200 Hz, so each heavy sound also has a middle part
+  const rumble = ctx.createBufferSource(), low = ctx.createBiquadFilter(), level = ctx.createGain();
+  rumble.buffer = hiss; rumble.loop = true; low.type = 'lowpass'; low.frequency.value = 320; level.gain.value = 0;
+  rumble.connect(low).connect(level).connect(out); rumble.start();
+  return {
+    pull(v) { level.gain.setTargetAtTime(v * .3, ctx.currentTime, .05); low.frequency.setTargetAtTime(220 + v * 380, ctx.currentTime, .05); },
+    pulled(size) { const t = ctx.currentTime, k = Math.min(1, size / 90); tone(t, 260 - 90 * k, 45, .35 + .3 * k, .8); noise(t, 'lowpass', 2600, 250, .3 + .4 * k, .8); noise(t, 'bandpass', 1000, 380, .4 + .4 * k, 1.6); },
+    thrown(size) { const t = ctx.currentTime, k = Math.min(1, size / 90); noise(t, 'bandpass', 1100 - 600 * k, 260, .4 + .4 * k, .7, .09); },
+    hit(size) {
+      if (!free('hit', .05)) return;
+      const t = ctx.currentTime, k = Math.min(1, size / 70);
+      tone(t, 240 - 110 * k, 38, .25 + .6 * k, .6 + .4 * k); noise(t, 'lowpass', 3800 - 1200 * k, 200, .18 + .5 * k, .5 + .4 * k); noise(t, 'bandpass', 1500 - 600 * k, 380, .22 + .6 * k, 1.1 + 1.6 * k); noise(t, 'highpass', 2600, 4200, .05, .3);
+    },
+    fall(size) {
+      if (!free('fall', .08)) return;
+      const t = ctx.currentTime, k = Math.min(1, size / 90);
+      noise(t, 'lowpass', 1300, 110, .8 + 1.8 * k, .4 + .4 * k, .03);
+      for (let i = 0; i < 3 + 7 * k; i++) noise(t + Math.random() * (.5 + 1.4 * k), 'bandpass', 500 + Math.random() * 1500, 300, .06 + Math.random() * .1, .35);
+    },
+    bell() { const t = ctx.currentTime; [[660, .5], [990, .25], [1782, .12]].forEach(([f, v]) => tone(t, f, f * .995, 2, v)); },
+  };
+}
+let audio = null, sound = null, quiet = false;
+try { quiet = localStorage.getItem('tokyo-nage-quiet') === '1'; } catch { /* private window */ }
+function wake() {  // browsers allow sound only from a touch or click
+  if (quiet) return;
+  try {
+    if (!audio) { audio = new (window.AudioContext || window.webkitAudioContext)(); sound = makeSound(audio); }
+    if (audio.state !== 'running') audio.resume().catch(() => {});
+  } catch { sound = null; } // no sound on this device: play on without it
+}
+for (const type of ['pointerdown', 'pointerup', 'keydown']) addEventListener(type, wake, true);
+document.addEventListener('visibilitychange', () => { if (audio) { if (document.hidden) audio.suspend(); else wake(); } });
+const noisy = () => !quiet && audio?.state === 'running' ? sound : null;
+
 // ----- drawing
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), AX = new THREE.Vector3(), S = new THREE.Vector3(), O = new THREE.Vector3();
 function drawBox(q) {
@@ -564,6 +630,14 @@ function digHole(b) {
   holes.add(m);
 }
 function react(e) {
+  const s = noisy();
+  if (s) {
+    if (e.type === 'hit') s.hit(e.size);
+    else if (e.type === 'shake' && e.broke) s.fall(e.size);
+    else if (e.type === 'pulled') s.pulled(Math.cbrt(e.b.vol));
+    else if (e.type === 'thrown') s.thrown(e.size);
+    else if (e.type === 'bell') s.bell();
+  }
   if (e.type === 'dust') {
     Object.assign(puffs[nextPuff], { x: e.x, y: e.y, z: e.z, r: e.r, age: 0, life: 1 + Math.random() * 1.2, vx: rnd(9), vy: 3 + Math.random() * 7, vz: rnd(9) });
     nextPuff = (nextPuff + 1) % PUFFS;
@@ -573,6 +647,7 @@ function react(e) {
 }
 function draw(dt) {
   for (const e of game.events.splice(0)) react(e);
+  noisy()?.pull(game.held?.state === 'pull' ? .25 + .75 * Math.min(1, game.held.t) : 0);
   let moved = game.moved.length > 0;
   game.buildings.forEach((b, i) => {
     const still = b.state === 'stand' || b.state === 'gone';
@@ -693,6 +768,13 @@ $('go-on').addEventListener('click', () => $('ask').close());
 $('next').addEventListener('click', () => { $('result').close(); restore(); });
 $('entry').addEventListener('submit', (e) => { e.preventDefault(); const name = $('name').value.trim(); if (name) submit(name); });
 $('rename').addEventListener('click', () => { askName(); $('name').select(); });
+const label = () => { $('sound').textContent = quiet ? '音を出す' : '音を消す'; };
+label();
+$('sound').addEventListener('click', () => {
+  quiet = !quiet; label();
+  try { localStorage.setItem('tokyo-nage-quiet', quiet ? '1' : '0'); } catch { /* private window */ }
+  if (quiet) audio?.suspend(); else wake();
+});
 $('ranking').addEventListener('click', () => { $('table').showModal(); put('table-note', '読み込み中…'); list($('table-ranks'), $('table-note')); });
 $('close').addEventListener('click', () => $('table').close());
 $('look').addEventListener('click', () => $('result').close());
@@ -721,7 +803,7 @@ restore();
 aim();
 document.getElementById('message').remove();
 requestAnimationFrame((t) => { before = t; loop(t); });
-if (!meter.hidden) window.debug = { get game() { return game; }, view, aim, canvas3d, camera }; // for measuring only
+if (!meter.hidden) window.debug = { get game() { return game; }, view, aim, canvas3d, camera, makeSound, get audio() { return audio?.state; } }; // for measuring only
 </script>
 </body>
 </html>

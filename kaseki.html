@@ -45,18 +45,22 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 #tools button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; opacity: .6; }
 #tools button[aria-pressed=true] { opacity: 1; border-color: #ffe27a; }
 #tools svg { width: 34px; height: 34px; }
+#tools #mute { flex: 0 0 64px; background: #5d4630; opacity: 1; }
+#mute[aria-pressed=true] { border-color: transparent !important; }
+#mute[aria-pressed=false] .off, #mute[aria-pressed=true] .on { display: none; }
 #hammer { background: #a92f2b; }
 #pick { background: #2f4f9e; }
+#credit { margin: 14px 0 0; font-size: 12px; }
 .shake { animation: shake .18s; }
 .fall { animation: fall .7s forwards; }
-#result { border: 0; border-radius: 16px; padding: 20px; width: min(330px, calc(100vw - 32px)); background: #f6ead2; color: #3a2a1c; text-align: center; }
-#result::backdrop { background: rgba(20,12,6,.72); }
-#result h1 { font-size: 21px; margin: 0 0 4px; }
-#result p { margin: 0 0 14px; }
+dialog { border: 0; border-radius: 16px; padding: 20px; width: min(330px, calc(100vw - 32px)); background: #f6ead2; color: #3a2a1c; text-align: center; }
+dialog::backdrop { background: rgba(20,12,6,.72); }
+dialog h1 { font-size: 21px; margin: 0 0 4px; }
+dialog p { margin: 0 0 14px; }
 #prizes { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-bottom: 18px; }
 .prize { width: 116px; font-size: 13px; }
 .prize svg { height: 76px; margin-bottom: 4px; padding: 6px; background: #4b2f1d; border-radius: 10px; }
-#again { width: 100%; background: #a92f2b; font-size: 17px; }
+#again, #go { width: 100%; background: #a92f2b; font-size: 17px; }
 @keyframes shine { 40% { transform: scale(1.15); filter: brightness(1.7) drop-shadow(0 0 10px #fff); } }
 @keyframes shake { 25% { transform: translate(-3px, 2px); } 75% { transform: translate(3px, -2px); } }
 @keyframes fall { to { transform: translateY(40px); filter: brightness(0); } }
@@ -74,12 +78,19 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 <div id="tools">
   <button id="hammer" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 9h3v13h-3z" fill="#f2c25b"/><path d="M4 3h16v8H4z" fill="#fff"/><path d="M7 3h10v8H7z" fill="#f3b5b0"/></svg>ハンマー</button>
   <button id="pick" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.7 5h2.6v17h-2.6z" fill="#f2c25b"/><path d="M1 11Q12-2 23 11 12 4 1 11z" fill="#fff"/></svg>ピッケル</button>
+  <button id="mute" type="button" aria-label="音を消す" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M3 9h4l5-4v14l-5-4H3z" fill="#fff" stroke-linejoin="round"/><path class="on" d="M15.500 9q2 3 0 6M18.500 6.500q4 5.500 0 11"/><path class="off" d="M16 9l5 6M21 9l-5 6"/></svg></button>
 </div>
+<dialog id="title" aria-labelledby="titleText">
+  <h1 id="titleText">化石掘り</h1><p>音が出ます</p>
+  <button id="go" type="button">掘りはじめる</button>
+  <p id="credit">声 VOICEVOX:ずんだもん</p>
+</dialog>
 <dialog id="result" aria-labelledby="resultTitle">
   <h1 id="resultTitle"></h1><p id="resultText"></p>
   <div id="prizes"></div>
   <button id="again" type="button">もう一回</button>
 </dialog>
+<script src="kaseki-koe.js"></script>
 <script>
 // === LOGIC (no DOM; test.js runs this part in Node) ===
 const COLS = 9, ROWS = 12, WALL = 50;
@@ -164,15 +175,99 @@ function hit(game, r, c, toolName) {
   return { clank, found };
 }
 // === UI ===
+// Voice lines (VOICEVOX:ずんだもん). After changing a line or a treasure name, run make_koe.py
+const LINES = {
+  start3: '3つ埋まっているのだ！壁が崩れる前に、掘り出すのだ！',
+  start4: '4つ埋まっているのだ！壁が崩れる前に、掘り出すのだ！',
+  stone: '硬い石なのだ。ここは掘れないのだ。',
+  danger: '壁が崩れそうなのだ！気をつけるのだ！',
+  clear: '全部掘り出したのだ！すごいのだ！',
+  collapse: '壁が崩れたのだ。もう一回、挑戦するのだ！',
+};
+const foundLine = name => `${name}を見つけたのだ！`;
+
+// Browsers allow sound only after a touch, so everything is created on the first one
+const TUNE = 0.5, VOICE = 1.7;
+let audio = null, muted = false, master, noise, tune = null, voices = null, voiceEnd = 0, turn = 0;
+function wakeAudio() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  if (!audio) {
+    audio = new AC();
+    master = audio.createGain(); master.gain.value = muted ? 0 : 0.8;
+    master.connect(audio.createDynamicsCompressor()).connect(audio.destination);
+    noise = noiseBuffer(audio, 1);
+    startMusic().catch(() => {}); // the game goes on without music
+  }
+  if (audio.state !== 'running') audio.resume().catch(() => {});
+}
+function noiseBuffer(ctx, seconds) {
+  const b = ctx.createBuffer(1, Math.round(ctx.sampleRate * seconds), ctx.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  return b;
+}
+function note(from, to, delay, hold, volume, type = 'sine') {
+  const at = audio.currentTime + delay, o = audio.createOscillator(), g = audio.createGain();
+  o.type = type; o.frequency.setValueAtTime(from, at); o.frequency.exponentialRampToValueAtTime(to, at + hold);
+  g.gain.setValueAtTime(volume, at); g.gain.exponentialRampToValueAtTime(0.0001, at + hold);
+  o.connect(g).connect(master); o.start(at); o.stop(at + hold);
+}
+function burst(freq, delay, hold, volume) {
+  const at = audio.currentTime + delay, s = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain();
+  s.buffer = noise; s.loop = true; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 0.8;
+  g.gain.setValueAtTime(volume, at); g.gain.exponentialRampToValueAtTime(0.0001, at + hold);
+  s.connect(f).connect(g).connect(master); s.start(at); s.stop(at + hold);
+}
+const SOUNDS = {
+  hammer() { note(150, 45, 0, 0.28, 0.7); burst(300, 0, 0.22, 0.9); burst(1500, 0.04, 0.25, 0.3); },
+  pick() { const f = 1700 + Math.random() * 300; note(f, f * 0.9, 0, 0.09, 0.16, 'triangle'); burst(2300, 0, 0.07, 0.6); burst(900, 0.04, 0.14, 0.35); },
+  clank() { [1250, 1870, 2790].forEach(f => note(f, f * 0.99, 0, 0.5, 0.1, 'triangle')); burst(3500, 0, 0.05, 0.5); },
+  found() { [784, 988, 1175, 1568].forEach((f, i) => { note(f, f, 0.1 + i * 0.08, 0.5, 0.16, 'triangle'); note(f * 2, f * 2, 0.1 + i * 0.08, 0.3, 0.05); }); },
+  clear() { [[523, 0], [523, 0.15], [523, 0.3], [698, 0.45], [659, 0.75], [698, 0.9], [784, 1.05], [1047, 1.2]].forEach(([f, d], i) => { const h = i === 7 ? 1.2 : 0.28; note(f, f, 0.4 + d, h, 0.13, 'sawtooth'); note(f / 2, f / 2, 0.4 + d, h, 0.13, 'triangle'); }); },
+  collapse() { note(90, 28, 0, 1.6, 0.8); for (let i = 0; i < 9; i++) burst(140 + Math.random() * 700, i * 0.13, 0.5, 0.8); },
+  tap() { note(660, 880, 0, 0.07, 0.12, 'square'); },
+};
+const play = name => { if (audio) SOUNDS[name](); };
+
+function hush() {
+  turn++; voiceEnd = 0; voices?.disconnect(); voices = null;
+  if (tune) { tune.cancelScheduledValues(0); tune.setTargetAtTime(TUNE, audio.currentTime, 0.3); }
+}
+// Lines queue up one after another
+let speaking = Promise.resolve();
+const busy = () => !!audio && audio.currentTime < voiceEnd;
+function say(text) {
+  const clip = window.KOE?.[text], mine = turn;
+  if (!audio || !clip) return;
+  speaking = speaking.then(async () => {
+    const sound = await audio.decodeAudioData(Uint8Array.from(atob(clip), c => c.charCodeAt(0)).buffer);
+    if (mine !== turn) return;
+    if (!voices) { voices = audio.createGain(); voices.gain.value = VOICE; voices.connect(master); }
+    const at = Math.max(audio.currentTime + 0.15, voiceEnd + 0.1), s = audio.createBufferSource();
+    s.buffer = sound; s.connect(voices); s.start(at); voiceEnd = at + sound.duration;
+    tune?.setTargetAtTime(TUNE * 0.4, at, 0.1); tune?.setTargetAtTime(TUNE, voiceEnd, 0.5); // music steps back for the voice
+  }).catch(() => {}); // the game goes on without the voice
+}
+
+// Our own march, rendered beforehand by make_bgm.py. The clip has spare music at both ends, so the loop never touches the MP3 padding
+async function startMusic() {
+  const s = audio.createBufferSource(), g = audio.createGain();
+  if (!window.BGM) await new Promise(done => addEventListener('load', done)); // still downloading
+  s.buffer = await audio.decodeAudioData(Uint8Array.from(atob(BGM.mp3), c => c.charCodeAt(0)).buffer);
+  s.loop = true; s.loopStart = BGM.pad / 2; s.loopEnd = s.loopStart + BGM.length; g.gain.value = TUNE;
+  s.connect(g).connect(master); s.start(0, s.loopStart); tune = g.gain;
+}
+
 const $ = id => document.getElementById(id);
 const board = $('board');
-let game, tool = 'pick', cellEls, cursor = { r: 6, c: 4 };
+let warned, game, tool = 'pick', cellEls, cursor = { r: 6, c: 4 };
 
 const svg = t => `<svg viewBox="0 0 ${t.mask[0].length * 10} ${t.mask.length * 10}" aria-hidden="true">${t.art}</svg>`;
 const stoneArt = t => t.mask.map((row, y) => [...row].map((v, x) => v === '1'
   ? `<rect x="${x * 10 + .4}" y="${y * 10 + .4}" width="9.200" height="9.200" rx="2" fill="#5b5f66"/><path d="M${x * 10 + 2} ${y * 10 + 2.500}h5" stroke="#8b9098" stroke-width="1.400"/>` : '').join('')).join('');
 
 function start() {
+  warned = { stone: false, danger: false };
   game = newGame();
   board.className = '';
   board.replaceChildren();
@@ -194,6 +289,8 @@ function start() {
   $('status').textContent = `${game.treasures.length}つ埋まっている。壁が崩れる前に掘り出そう`;
 }
 
+const announce = () => { hush(); say(LINES['start' + game.treasures.length]); };
+
 function render() {
   game.layers.forEach((n, i) => { cellEls[i].className = 'cell l' + n; });
   $('crack').style.strokeDashoffset = 100 * game.wall / WALL;
@@ -208,6 +305,16 @@ function aim(pos) {
 function strike(pos) {
   const res = hit(game, pos.r, pos.c, tool);
   if (!res) return;
+  play(res.clank ? 'clank' : tool);
+  if (res.found.length) play('found');
+  res.found.forEach(t => say(foundLine(t.name)));
+  // said once per wall; if the voice is busy, the next blow tries again
+  if (!game.over && !res.found.length && !busy()) {
+    if (game.wall <= 15 && !warned.danger) { warned.danger = true; say(LINES.danger); }
+    else if (res.clank && !warned.stone) { warned.stone = true; say(LINES.stone); }
+  }
+  if (game.over === 'collapse') hush(); // do not wait behind an earlier line
+  if (game.over) { play(game.over); say(LINES[game.over]); }
   render();
   res.found.forEach(t => t.el.classList.add('found'));
   board.classList.remove('shake');
@@ -265,12 +372,18 @@ board.addEventListener('keydown', e => {
   if (!move) strike(cursor);
   aim(cursor);
 });
-$('hammer').onclick = () => setTool('hammer');
-$('pick').onclick = () => setTool('pick');
+for (const n of ['hammer', 'pick']) $(n).onclick = () => { setTool(n); play('tap'); };
+$('mute').onclick = () => { muted = !muted; $('mute').setAttribute('aria-pressed', muted); if (master) master.gain.value = muted ? 0 : 0.8; };
+for (const type of ['pointerup', 'keydown', 'click']) document.addEventListener(type, wakeAudio, true);
+document.addEventListener('visibilitychange', () => { if (document.hidden) audio?.suspend(); else audio?.resume().catch(() => {}); });
+$('go').onclick = () => $('title').close();
+$('title').addEventListener('close', () => { play('tap'); announce(); });
 $('again').onclick = () => $('result').close();
-$('result').addEventListener('close', start); // also covers Esc / back gesture
+$('result').addEventListener('close', () => { start(); play('tap'); announce(); }); // also covers Esc / back gesture
 setTool('pick');
 start();
+$('title').showModal();
 </script>
+<script src="kaseki-bgm.js"></script>
 </body>
 </html>

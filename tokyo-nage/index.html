@@ -91,17 +91,22 @@ const ROUND = 180;    // seconds to play, from the first building pulled out
 // spear: point first, right through everything in its way. ball: bounces, and shakes the ground each time
 // tree: comes down on its foot and topples over. boomerang: flies one round, lying flat and turning. rain: bursts high up, over a wide area
 // meteor: up out of sight, then straight down where it was thrown. tornado: wanders on, and the rubble whirls around it. frisbee: skims along, and flies on from one high building to the next
+// rocket: speeds up towards the highest building ahead, and blows up there. hole: pulls everything in, then flings it out. sweep: lies down and turns once around its foot. shot: bursts in the hand, all of it forwards
 const SKILLS = { '渋谷スクランブルスクエア': 'hammer', '渋谷マークシティ': 'dozer', 'SHIBUYA109': 'roller', 'セルリアンタワー東急ホテル': 'spear', '渋谷区文化総合センター大和田': 'ball',
   '東京スカイツリー': 'tree', '東京タワー': 'boomerang', '東京駅丸の内駅舎': 'rain',
-  'サンシャイン60': 'meteor', 'コクーンタワー': 'tornado', '東京ドームシティー': 'frisbee' };
-const RAIN = 8;       // how much harder than ordinary rubble the bricks of the rain hit
+  'サンシャイン60': 'meteor', 'コクーンタワー': 'tornado', '東京ドームシティー': 'frisbee',
+  '東京都庁第一本庁舎': 'rocket', '六本木ヒルズ 森タワー': 'hole', '麻布台ヒルズ 森JPタワー': 'sweep', '品川プリンスホテル': 'shot' };
+const RAIN = 8;       // how much harder than ordinary rubble the pieces of the rain and the shot hit
 const CRATER = 220;   // how far the impact of the meteor reaches
 const TWIST = 85;     // how far the tornado knocks buildings down. It whirls rubble twice as far
+const BLAST = 170;    // how far the explosion of the rocket reaches
+const PULL = 190;     // how far the black hole knocks buildings down. It draws rubble in from a little further
 const HOPS = 5, HOP = 60; // how often the ball lands, and how far each landing reaches
-const RATES = { hammer: 5, dozer: 5, spear: 5, tree: 5, meteor: 5, tornado: 2, frisbee: 2 }, GIANT_SKILL = 2; // most of these are bigger than nearly everything: without a fixed rate, using them would always lose points. Those that flatten the most, also as giants, need less
+const RATES = { hammer: 5, dozer: 5, spear: 5, tree: 5, meteor: 5, tornado: 2, frisbee: 2, rocket: 5, shot: 2, hole: 1, sweep: .7 }, GIANT_SKILL = 2; // most of these are bigger than nearly everything: without a fixed rate, using them would always lose points. Those that flatten the most, also as giants, need less
 const WAVE = 120;     // how far the shock wave of the hammer reaches
 const THUD = 75;      // and that of any other giant
 const FULL = 30;      // buildings to knock down before the next one grabbed turns giant
+const IMPACT = { hammer: WAVE, meteor: CRATER, rocket: BLAST };
 const giant = (b) => Math.max(2, Math.min(4, 120 / Math.max(b.h, b.wide))); // times its size: ordinary ones grow the most
 const TONS = .3;      // a building weighs about this much per cubic metre of its outline
 
@@ -325,6 +330,10 @@ function letGo(g, vx, vz) {  // vx, vz: speed of the hand
   if (b.skill === 'meteor') { const d = thrown ? Math.min(420, speed * 1.6) / speed : 0; Object.assign(b, { sky: 1, toX: b.px + vx * d, toZ: b.pz + vz * d, vx: 0, vz: 0, vy: 60, ang: 0, spin: 0 }); }
   if (b.skill === 'tornado') { const v = thrown ? 80 / speed : 0; Object.assign(b, { life: 6, vx: vx * v, vz: vz * v, vy: -60, ang: .2, spin: 0 }); }
   if (b.skill === 'frisbee') { b.hops = thrown ? 10 : 0; b.life = 7; if (thrown) { b.ang = .1; b.spin = b.vy = 0; b.vx = vx / speed * 230; b.vz = vz / speed * 230; } } // just dropped, it falls like any other
+  if (b.skill === 'rocket') { b.life = thrown ? 6 : 0; if (thrown) { b.ang = Math.abs(b.ang); b.spin = b.vy = 0; b.vx = vx / speed * 60; b.vz = vz / speed * 60; b.goal = ahead(g, b)?.i; } }
+  if (b.skill === 'hole') { b.life = 5; b.spin *= .3; }
+  if (b.skill === 'sweep') { if (thrown) { b.ax = vz / speed; b.az = -vx / speed; } b.turn = b.ang = b.spin = b.vx = b.vz = 0; b.vy = -60; }
+  if (b.skill === 'shot') b.shoots = thrown; // on the next tick: a replay starts from this one
   if (b.skill === 'rain') { b.vx *= .6; b.vz *= .6; b.vy = 70; b.spin *= .4; }
 }
 function cancel(g) {  // the phone took the touch away: put it back
@@ -370,7 +379,7 @@ function again(f, dt) {  // one tick of the replay, with what the hand did then
 // ----- points: tons x bigger-than-your-weapon (1 to 5) x chain (1 to 3)
 function count(g, b, a) {  // a: what knocked b down
   const t = a.by, fixed = RATES[t.weapon.skill];
-  const up = fixed ? (t.weapon.size > 1 ? GIANT_SKILL : fixed) : Math.min(5, Math.max(1, b.vol / t.weapon.vol * t.weapon.size ** 3)); // a giant still counts as the size it was
+  const up = fixed ? (t.weapon.size > 1 ? Math.min(GIANT_SKILL, fixed) : fixed) : Math.min(5, Math.max(1, b.vol / t.weapon.vol * t.weapon.size ** 3)); // a giant still counts as the size it was
   if (t.weapon.size === 1 && g.power < 1) {
     g.power = Math.min(1, g.power + 1 / FULL + 1e-9);
     if (g.power === 1 && g.left > 0) g.events.push({ type: 'full' });
@@ -411,7 +420,7 @@ function shatter(g, b, keep, px, py, pz) {  // keep: how much of its speed the p
     loosen(g, q, V.x * keep + px * up + rnd(j), Math.max(-60, V.y * keep) + py + dice() * j, V.z * keep + pz * up + rnd(j));
     if (n++ % 6 === 0) g.events.push({ type: 'dust', x: q.x, y: q.y, z: q.z, r: 8 + q.w });
   }
-  if ((b.skill === 'hammer' || b.skill === 'meteor' || b.size > 1 && b.skill !== 'rain') && b.state === 'fly' && b.by.weapon === b) g.waves.push({ reach: b.skill === 'hammer' ? WAVE : b.skill === 'meteor' ? CRATER : THUD, x: b.px, y: landAt(g.land, b.px, b.pz), z: b.pz, r: 0, from: b });
+  if ((IMPACT[b.skill] || b.size > 1 && !['rain', 'shot'].includes(b.skill)) && b.state === 'fly' && b.by.weapon === b) g.waves.push({ reach: IMPACT[b.skill] || THUD, x: b.px, y: landAt(g.land, b.px, b.pz), z: b.pz, r: 0, from: b });
   if (g.held === b) g.held = null;
   b.state = 'gone'; g.dirty = true;
   g.events.push({ type: 'shake', size: Math.cbrt(b.vol), broke: true });
@@ -463,7 +472,7 @@ function crash(g, a, b, at, vx, vy, vz) {
 }
 
 // ----- skills
-const goesOn = (b) => b.by.weapon === b && (['dozer', 'roller', 'spear', 'ball', 'tree', 'tornado'].includes(b.skill) || b.skill === 'frisbee' && b.hops > 0 || b.skill === 'boomerang' && b.turn < 2 * Math.PI);
+const goesOn = (b) => b.by.weapon === b && (['dozer', 'roller', 'spear', 'ball', 'tree', 'tornado', 'hole', 'sweep'].includes(b.skill) || b.skill === 'rocket' && b.life > 0 || b.skill === 'frisbee' && b.hops > 0 || b.skill === 'boomerang' && b.turn < 2 * Math.PI);
 const rests = (b) => b.size * (b.skill !== 'dozer' ? Math.abs(Math.cos(b.ang)) * b.h / 2 + Math.abs(Math.sin(b.ang)) * b.wide / 2 : b.h / 2); // its middle, when it touches the ground
 function hop(g, b, low) {  // the ball lands, and jumps again
   b.py = low;
@@ -524,6 +533,58 @@ function onward(g, b) {  // it hit something high: off to the biggest one not to
   const x = best.x - b.px, z = best.z - b.pz, d = Math.hypot(x, z);
   b.vx = x / d * 230; b.vz = z / d * 230;
 }
+function ahead(g, b) {  // the highest building in front of the rocket
+  const v = Math.hypot(b.vx, b.vz); let best = null;
+  for (const o of g.buildings) if (o.state === 'stand' && o.h > 60 && o.s.kind !== 2) {
+    const x = o.x - b.px, z = o.z - b.pz, d = Math.hypot(x, z);
+    if (d > 200 && d < 800 && x * b.vx + z * b.vz > .8 * d * v && (!best || o.h > best.h)) best = o;
+  }
+  return best;
+}
+function blast(g, b, dt) {  // the rocket flies
+  const v = Math.min(420, Math.hypot(b.vx, b.vz) + 150 * dt), goal = g.buildings[b.goal], old = Math.hypot(b.vx, b.vz);
+  let x = b.vx / old, z = b.vz / old;
+  if (goal?.state === 'stand') {  // it steers a little
+    const gx = goal.x - b.px, gz = goal.z - b.pz, d = Math.hypot(gx, gz) || 1, k = Math.min(1, 4 * dt);
+    x += (gx / d - x) * k; z += (gz / d - z) * k;
+    const l = Math.hypot(x, z) || 1; x /= l; z /= l;
+  }
+  Object.assign(b, { vx: x * v, vz: z * v, ax: z, az: -x });
+  b.ang += (Math.PI / 2 - b.ang) * Math.min(1, dt * 5);
+  b.px += b.vx * dt; b.pz += b.vz * dt; b.py += (landAt(g.land, b.px, b.pz) + 45 * b.size - b.py) * Math.min(1, dt * 3);
+  for (let i = 0; i < 2; i++) g.events.push({ type: 'dust', x: b.px - x * b.h * b.size * .55 + rnd(12), y: b.py + rnd(10), z: b.pz - z * b.h * b.size * .55 + rnd(12), r: 16 });
+  if ((b.life -= dt) <= 0 || !known(g, b.px, b.pz)) shatter(g, b, .3, 0, 20, 0);
+}
+function swallow(g, b, dt) {  // the black hole
+  const wide = Math.sqrt(b.size), here = landAt(g.land, b.px, b.pz), before = Math.ceil(b.life / .5), c = Math.cos(5 * dt), s = Math.sin(5 * dt), k = Math.min(1, 3 * dt);
+  b.life -= dt;
+  [b.ax, b.az] = [b.ax * c - b.az * s, b.ax * s + b.az * c];
+  b.ang += (.5 - b.ang) * k; b.py += (here + rests(b) + 25 * wide - b.py) * k;
+  if (Math.ceil(b.life / .5) !== before && b.life > .5) g.waves.push({ reach: PULL * wide * Math.min(1, .4 + (5 - b.life) * .2), pull: true, x: b.px, y: here, z: b.pz, r: 0, from: b });
+  const end = b.life <= 0 || !known(g, b.px, b.pz);
+  for (const q of g.active) {
+    const x = b.px - q.x, y = b.py - q.y, z = b.pz - q.z, d = Math.hypot(x, y, z) || 1;
+    if (q.slide || d > 1.4 * PULL * wide) continue;
+    if (end) { if (d < 110 * wide) { const v = 150 + dice() * 130; q.vx = -x / d * v + rnd(30); q.vy = 20 + dice() * 70; q.vz = -z / d * v + rnd(30); q.last = null; } continue; }
+    const v = Math.min(190, d * 2.2); // slower near the middle, so that it gathers there
+    q.vx += (x / d * v - z / d * 50 - q.vx) * k; q.vz += (z / d * v + x / d * 50 - q.vz) * k; q.vy += (y / d * v - q.vy) * k + GRAVITY * dt;
+  }
+  if (!end) return;
+  g.waves.push({ reach: PULL * wide, x: b.px, y: here, z: b.pz, r: 0, from: b });
+  shatter(g, b, 0, 0, 30, 0);
+  for (const q of b.chunks) if (q.born === g.tick) { q.vx += rnd(130); q.vz += rnd(130); }
+}
+function sweep(g, b, dt) {  // like the hand of a clock
+  const down = Math.min(1, b.ang / 1.5), w = 2 * down * dt, c = Math.cos(w), s = Math.sin(w);
+  b.ang = Math.min(Math.PI / 2, b.ang + (.5 + 2.5 * b.ang) * dt);
+  [b.ax, b.az] = [b.ax * c - b.az * s, b.ax * s + b.az * c];
+  if ((b.turn += w) >= 2 * Math.PI) shatter(g, b, 0, 0, 14, 0);
+}
+function shoot(g, b) {
+  const v = Math.hypot(b.vx, b.vz), x = b.vx / v, z = b.vz / v;
+  shatter(g, b, 0, 0, 0, 0);
+  for (const q of b.chunks) if (q.born === g.tick) { const a = rnd(.45), v = 170 + dice() * 200, c = Math.cos(a), s = Math.sin(a); q.vx = (x * c - z * s) * v; q.vz = (x * s + z * c) * v; q.vy = -15 + dice() * 45; }
+}
 function burst(g, b) {
   shatter(g, b, 1, 0, 0, 0);
   for (const q of b.chunks) if (q.born === g.tick) { q.vx += rnd(85); q.vz += rnd(85); q.vy -= 40 + dice() * 60; }
@@ -548,7 +609,7 @@ function spread(g, w, dt) {  // the ring of a shock wave passes over the buildin
     rouse(g, b);
     const power = Math.min(20, w.from.vol * 40 * (1 - d / w.reach) / b.vol);
     b.damage += power;
-    if (b.damage >= TOUGH) fell(g, b, w.from, b.x - w.x, b.z - w.z, power);
+    if (b.damage >= TOUGH) { const to = w.pull ? -1 : 1; fell(g, b, w.from, (b.x - w.x) * to, (b.z - w.z) * to, power); }
   }
   return w.r < w.reach;
 }
@@ -608,16 +669,18 @@ function step(g, dt) {
   }
   for (const b of g.awake) {
     if (b.state === 'fly' || b.state === 'push') {
-      if (b.state === 'push') if (b.skill === 'tree') topple(g, b, dt); else if (b.skill === 'tornado') twist(g, b, dt); else push(g, b, dt);
+      if (b.shoots && b.by.weapon === b) { shoot(g, b); continue; }
+      if (b.state === 'push') if (b.skill === 'tree') topple(g, b, dt); else if (b.skill === 'tornado') twist(g, b, dt); else if (b.skill === 'hole') swallow(g, b, dt); else if (b.skill === 'sweep') sweep(g, b, dt); else push(g, b, dt);
       else if (b.skill === 'boomerang' && goesOn(b)) circle(g, b, dt);
       else if (b.skill === 'frisbee' && goesOn(b)) glide(g, b, dt);
+      else if (b.skill === 'rocket' && goesOn(b)) blast(g, b, dt);
       else {
         b.vy -= GRAVITY * dt; b.px += b.vx * dt; b.py += b.vy * dt; b.pz += b.vz * dt; b.ang += b.spin * dt;
         if (b.skill === 'spear' && b.by.weapon === b && b.ang > Math.PI / 2) { b.ang = Math.PI / 2; b.spin = 0; }
         const low = landAt(g.land, b.px, b.pz) + rests(b);
         if (b.skill === 'meteor' && b.by.weapon === b && fall(g, b)) continue;
         if (b.skill === 'rain' && b.by.weapon === b && b.vy < 0) { burst(g, b); continue; }
-        if (goesOn(b) && b.py < low) if (b.skill === 'ball') { hop(g, b, low); if (b.state === 'gone') continue; } else { b.state = 'push'; b.vy = b.spin = 0; b.py = low; if (b.skill === 'tree') { b.ly = 0; b.py -= rests(b); b.spin = .3; } g.events.push({ type: 'hit', size: Math.cbrt(b.vol) }); }
+        if (goesOn(b) && b.py < low) if (b.skill === 'ball') { hop(g, b, low); if (b.state === 'gone') continue; } else { b.state = 'push'; b.vy = b.spin = 0; b.py = low; if (b.skill === 'tree') { b.ly = 0; b.py -= rests(b); b.spin = .3; } if (b.skill === 'sweep') { b.py += b.wide * b.size * .25 - rests(b); b.ly = 0; b.ang = .05; } g.events.push({ type: 'hit', size: Math.cbrt(b.vol) }); }
       }
       for (const q of b.chunks) {
         if (b.state !== 'fly' && b.state !== 'push') break;
@@ -628,7 +691,9 @@ function step(g, dt) {
         if (!o) continue;
         if (goesOn(b)) {  // what gives way hardly slows it; what does not stops it quickly
           if (b.state === 'push' && b.skill === 'tree') { velocity(b, at, sp); if (!crash(g, b, o, at, sp.x, sp.y, sp.z)) b.spin *= .97; continue; }
-          if (b.skill === 'tornado' || b.skill === 'frisbee') { const high = o.h > 25; crash(g, b, o, at, b.vx, b.vy, b.vz); if (high && b.skill === 'frisbee') { onward(g, b); break; } continue; }
+          if (b.skill === 'sweep') { const w = 2 * Math.min(1, b.ang / 1.5); crash(g, b, o, at, -(at.z - b.pz) * w, -5, (at.x - b.px) * w); continue; }
+          if (b.skill === 'rocket' && (b.goal === undefined ? o.h > 60 : o.i === b.goal)) { crash(g, b, o, at, b.vx, b.vy, b.vz); shatter(g, b, .4, 0, 20, 0); break; } // it has arrived
+          if (b.skill === 'tornado' || b.skill === 'frisbee' || b.skill === 'hole' || b.skill === 'rocket') { const high = o.h > 25; crash(g, b, o, at, b.vx, b.vy, b.vz); if (high && b.skill === 'frisbee') { onward(g, b); break; } continue; }
           const gave = crash(g, b, o, at, b.vx, b.vy, b.vz), left = gave ? b.vol / (b.vol + (['spear', 'boomerang'].includes(b.skill) ? .04 : .12) * o.vol) : b.skill === 'boomerang' ? .9 : .6;
           b.vx *= left; b.vz *= left;
           if (gave) continue;
@@ -678,7 +743,7 @@ function step(g, dt) {
     if (o && o !== q.b && o !== q.last) {  // each piece hurts a building once
       q.last = o;
       rouse(g, o);
-      o.damage += (q.b.skill === 'rain' && q.b.by.weapon === q.b ? RAIN : 1) * .5 * q.vol * Math.hypot(q.vx, q.vy, q.vz) / o.vol;
+      o.damage += (['rain', 'shot'].includes(q.b.skill) && q.b.by.weapon === q.b ? RAIN : 1) * .5 * q.vol * Math.hypot(q.vx, q.vy, q.vz) / o.vol;
       if (o.damage >= TOUGH) { fell(g, o, q.b, q.vx, q.vz, 5, q.y); }
       else { q.vx *= -.3; q.vz *= -.3; }
     }
@@ -901,6 +966,10 @@ scene.add(holes);
 const ring = new THREE.Mesh(new THREE.RingGeometry(.86, 1, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xfff3c4, transparent: true, depthWrite: false, depthTest: false })); // drawn over the buildings, or they would hide it
 ring.renderOrder = 9;
 scene.add(ring);
+// The black hole: a ball without any light on it
+const dark = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), new THREE.MeshBasicMaterial({ color: 0x07060c, fog: false }));
+dark.visible = false;
+scene.add(dark);
 
 // Dust: soft round points
 const PUFFS = 260, puffs = Array.from({ length: PUFFS }, () => ({ age: 1, life: 1 }));
@@ -1258,12 +1327,16 @@ function draw(dt) {
   }
   if (game.moved.length) { frame++; for (const q of game.moved) if (q.seen !== frame) { q.seen = frame; drawBox(q); } game.moved.length = 0; boxes.instanceMatrix.clearUpdateRanges(); boxes.instanceMatrix.addUpdateRange(0, boxes.count * 16); boxes.instanceMatrix.needsUpdate = true; } // send only the boxes in use
   if (moved) canvas3d.shadowMap.needsUpdate = true;
+  const h = game.awake.find((b) => b.skill === 'hole' && b.state === 'push' && b.by?.weapon === b);
+  dark.visible = !!h;
+  if (h) { dark.position.set(h.px, h.py, h.pz); dark.scale.setScalar(Math.max(1, 105 * Math.sqrt(h.size) * Math.min(1, (5 - h.life) * .8, h.life * 4))); }
   const w = game.waves.at(-1);
   ring.visible = !!w;
   if (w) {
-    ring.position.set(w.x, w.y + 4, w.z); ring.scale.setScalar(Math.max(1, w.r)); ring.material.opacity = .85 * (1 - w.r / w.reach);
+    const wr = w.pull ? w.reach - w.r : w.r; // what pulls closes in
+    ring.position.set(w.x, w.y + 4, w.z); ring.scale.setScalar(Math.max(1, wr)); ring.material.opacity = .85 * (1 - wr / w.reach);
     const a = jitter(Math.PI); // three puffs a frame, evenly round the ring
-    for (let i = 0; i < 3; i++) react({ type: 'dust', x: w.x + Math.cos(a + i * 2.1) * w.r, y: w.y + 6, z: w.z + Math.sin(a + i * 2.1) * w.r, r: 12 });
+    for (let i = 0; i < 3; i++) react({ type: 'dust', x: w.x + Math.cos(a + i * 2.1) * wr, y: w.y + 6, z: w.z + Math.sin(a + i * 2.1) * wr, r: 12 });
   }
   puffs.forEach((p, i) => {
     p.age += dt / p.life;
@@ -1388,7 +1461,7 @@ function board() {
   put('time', `残り ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
   $('time').classList.toggle('late', s <= 10);
   put('score', tons(game.score));
-  const skill = game.held?.skill && { hammer: '巨大ハンマー', dozer: 'ブルドーザー', roller: 'ローラー', spear: '槍', ball: '鉄球', tree: 'なぎ倒し', boomerang: 'ブーメラン', rain: 'レンガの雨', meteor: '隕石', tornado: '竜巻', frisbee: 'フリスビー' }[game.held.skill];
+  const skill = game.held?.skill && { hammer: '巨大ハンマー', dozer: 'ブルドーザー', roller: 'ローラー', spear: '槍', ball: '鉄球', tree: 'なぎ倒し', boomerang: 'ブーメラン', rain: 'レンガの雨', meteor: '隕石', tornado: '竜巻', frisbee: 'フリスビー', rocket: 'ロケット', hole: 'ブラックホール', sweep: '大回転', shot: '散弾' }[game.held.skill];
   const full = game.power >= 1, bar = $('power'), part = Math.round(game.power * 100);
   if (bar.ariaValueNow !== String(part)) { bar.ariaValueNow = part; bar.firstChild.style.transform = `scaleX(${game.power})`; bar.classList.toggle('full', full); }
   put('throw', skill ? `${full ? '巨大' : ''}${game.held.name}：${skill}` : full ? (game.held ? '巨大化！' : '次につかむ建物が巨大化！') : t?.count ? `+${tons(t.points)}` + (t.up >= 1.1 ? ` 格上${t.up.toFixed(1)}倍` : '') + (t.chain ? ` 連鎖${t.chain}` : '') : '');

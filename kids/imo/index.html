@@ -319,25 +319,50 @@ function arrange(ids) {
   put('kago_mae',L.kago,L.kago.ratio,2100).className = 'basket-front'
   return {kids,plants}
 }
-// たまに、うねの間の土からミミズが頭を出す
+// たまに、うねの間の土からミミズが頭を出す。つまんで引くか、押すだけで抜ける
 const MIMIZU = [{x:134,y:458},{x:241,y:458},{x:187,y:505}]
+let worm
 function peek() {
   if (state.state !== 'play') return
+  later(8000+Math.random()*5000,peek)
+  if (worm) return
   const {x,y} = MIMIZU[Math.floor(Math.random()*MIMIZU.length)]
   const hole = document.createElement('div')
   hole.className = 'mimizu'
-  hole.style.cssText = `left:${x-30}px;top:${y-60}px;width:60px;height:60px;overflow:hidden;z-index:290`
+  hole.style.cssText = `left:${x-60}px;top:${y-160}px;width:120px;height:160px;overflow:hidden;z-index:290`
   scene.append(hole)
-  const body = put('mimizu',{x:30,y:62,w:42},80/60,0,hole)
+  const body = put('mimizu',{x:60,y:162,w:42},80/60,0,hole)
   const soil = put('mimizu_tsuchi',{x,y:y+8,w:54},24/70,291)
-  if (!reduced.matches) {
-    body.style.transformOrigin = 'bottom center'
-    animate(body,[{transform:'translateY(64px)'},{transform:'none',offset:.14},{transform:'rotate(9deg)',offset:.3},{transform:'rotate(-9deg)',offset:.46},
-      {transform:'rotate(9deg)',offset:.62},{transform:'none',offset:.84},{transform:'translateY(64px)'}],2600,'forwards')
-    animate(soil,[{opacity:0},{opacity:1,offset:.08},{opacity:1,offset:.9},{opacity:0}],2600,'forwards')
-  }
-  later(2600,() => { hole.remove(); soil.remove() })
-  later(6000+Math.random()*5000,peek)
+  body.style.transformOrigin = 'bottom center'
+  const w = worm = {x,y,hole,body,soil}
+  animate(body,[{transform:'translateY(64px)'},{transform:'none',offset:.08},{transform:'rotate(9deg)',offset:.2},{transform:'rotate(-9deg)',offset:.33},
+    {transform:'rotate(9deg)',offset:.46},{transform:'rotate(-9deg)',offset:.59},{transform:'rotate(9deg)',offset:.72},{transform:'none',offset:.9},{transform:'translateY(64px)'}],4500,'forwards')
+  animate(soil,[{opacity:0},{opacity:1,offset:.05},{opacity:1,offset:.95},{opacity:0}],4500,'forwards')
+  later(4500,() => { if (worm === w && !w.held) hide(w) })
+}
+function hide(w) {
+  if (worm === w) worm = null
+  w.hole.remove()
+  w.soil.remove()
+}
+function stretch(w,up,dx) {
+  w.body.style.transform = `rotate(${Math.max(-14,Math.min(14,dx*.3))}deg) scale(${1-up/400},${1+up/80})`
+}
+// すぽんと抜けて、くねくねしてから、はねて帰っていく
+function popWorm(w) {
+  hide(w)
+  const el = put('mimizu',{x:w.x,y:w.y,w:42},80/60,1900)
+  el.className = 'nuketa'
+  // 土の中に隠れていたしっぽ
+  el.querySelector('g')?.insertAdjacentHTML('beforeend','<path fill="#ff9eb2" d="M17 81C17 94 23 105 34 112C43 116 49 109 43 103C40 98 43 90 43 81"/><path fill="none" stroke="#c85878" stroke-width="2.5" d="M18 88Q30 92 42 87M25 102Q33 103 40 98"/>')
+  const side = w.x < 187 || w.x === 187 && Math.random() < .5 ? -1 : 1
+  el.style.transform = 'translateY(-60px)'
+  animate(el,[{transform:'translateY(-10px) scaleY(1.5)'},{transform:'translateY(-90px)',offset:.14},
+    ...[1,-1,1,-1,1,-1].map((n,i) => ({transform:`translateY(-60px) rotate(${n*20}deg)`,offset:.22+i*.07})),
+    {transform:'translateY(-60px)',offset:.65},{transform:`translate(${side*130}px,-130px) rotate(${side*150}deg)`,offset:.82},
+    {transform:`translate(${side*290}px,60px) rotate(${side*330}deg)`}],2200,'forwards')
+  sound('pop')
+  later(2200,() => el.remove())
 }
 function supper(ids) {
   const goal = document.createElement('div')
@@ -370,6 +395,7 @@ function rest(p,dt) {
 function start(ids=choose()) {
   reset('play')
   const {kids,plants} = arrange(ids)
+  worm = null
   sound('tap')
   sayGuide('おいもを抜いてね！')
   later(3000+Math.random()*3000,peek)
@@ -450,7 +476,21 @@ function start(ids=choose()) {
     const rect = scene.getBoundingClientRect()
     return {x:(e.clientX-rect.left)/k,y:(e.clientY-rect.top)/k}
   }
+  function pullWorm() {
+    const w = press.worm
+    press.worm = null
+    popWorm(w)
+    scene.dataset.mimizu = +(scene.dataset.mimizu || 0)+1
+    cheer(kids)
+  }
   function grab({x,y},tap=false) {
+    if (worm && !worm.held && Math.hypot(x-worm.x,y-worm.y+28) <= 48) {
+      worm.held = true
+      worm.hole.style.zIndex = 1900
+      for (const el of [worm.body,worm.soil]) el.getAnimations().forEach(a => a.cancel())
+      sound('soil')
+      return Object.assign(press,{worm,x,y})
+    }
     let nearest = null, distance = 65
     for (const p of plants) {
       if (p.age != null) continue
@@ -467,6 +507,11 @@ function start(ids=choose()) {
   }
   function move(e) {
     const pos = point(e), p = press.plant
+    if (press.worm) {
+      const up = Math.max(0,press.y-pos.y)
+      if (up >= 55) return pullWorm()
+      return stretch(press.worm,up,pos.x-press.x)
+    }
     if (!p) return grab(pos)
     const dx = pos.x-press.x, dy = press.y-pos.y
     if (!dx && !dy) return
@@ -486,6 +531,7 @@ function start(ids=choose()) {
   }
   function cancel(released=false) {
     if (!press) return
+    if (press.worm) released ? pullWorm() : hide(press.worm)
     const {id,plant:p,peak,tap} = press
     if (p) {
       if (released) p.loose += tap ? 24 : peak*.6

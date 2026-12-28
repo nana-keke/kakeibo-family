@@ -978,10 +978,11 @@ function makeSound(ctx) {
   const THROW = { pitch: 382, end: 80, len: .8, soft: .36, vol: 1.17 };
   const HIT = { bright: 300, len: 2.5, crack: 0, body: 2, rolls: 20, gap: .08, deep: 435, roll: 1.22 };
   const FALL = { bright: 200, len: 5, vol: 1.5, bits: 18, bit: 200, bitvol: .7 };
+  const FULL_GAUGE = { slide: .24, sha: 1.8, tone: 2343, high: 8000, tail: 1.05, kin: 1, shine: 80 };
   let rubAt = 0;
-  function noise(t, type, from, to, len, vol, attack = .004) {
+  function noise(t, type, from, to, len, vol, attack = .004, q = 1) {
     const n = ctx.createBufferSource(), f = ctx.createBiquadFilter();
-    n.buffer = hiss; n.loop = true; f.type = type;
+    n.buffer = hiss; n.loop = true; f.type = type; f.Q.value = q;
     f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(to, t + len);
     play(n.connect(f), t, len, vol, attack); start(n, t, len, Math.random() * 1.9);
   }
@@ -1061,7 +1062,12 @@ function makeSound(ctx) {
       if (!b || falls > 7 || !free('fall', .08)) return; // these are long: leave room for the collisions
       falls++; playMix('fall', b, 1, 1.5).addEventListener('ended', () => { falls--; });
     },
-    full() { const t = ctx.currentTime; [523, 659, 784, 1047].forEach((f, i) => tone(t + i * .07, f, f, i < 3 ? .16 : .5, .45, 'triangle')); },
+    full() {  // a blade is drawn, then it rings; uneven steps between the tones make it sound like metal
+      const s = FULL_GAUGE, t = ctx.currentTime, at = t + s.slide * .86;
+      noise(t, 'bandpass', s.tone * .45, s.tone * 1.4, s.slide, s.sha, s.slide * .85, 1.4); noise(t, 'highpass', s.tone, s.tone * 1.3, s.slide, s.sha * .4, s.slide * .85);
+      noise(at, 'highpass', 6000, 5000, .03, s.sha, .001);
+      [[1, 1], [1.51, .55], [2.03, .45]].forEach(([m, v], i) => { for (const d of [0, s.shine]) tone(at, s.high * m + d, s.high * m + d, s.tail * (1 - i * .13), s.kin * v * .6, 'sine', .002); });
+    },
     bell() { const t = ctx.currentTime; [[660, .5], [990, .25], [1782, .12]].forEach(([f, v]) => tone(t, f, f * .995, 2, v)); },
   };
 }

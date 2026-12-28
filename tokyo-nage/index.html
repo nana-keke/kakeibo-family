@@ -773,31 +773,55 @@ function reset(b) {  // drawn as it was built
 }
 
 // Further out: the bare land, and one box for every tall building
+let land;
 {
   const { nx, nz, x0, z0, step } = world.land, W = Math.floor((nx - 1) / 4), H = Math.floor((nz - 1) / 4), shape = new THREE.PlaneGeometry(1, 1, W, H).rotateX(-Math.PI / 2), p = shape.attributes.position;
   for (let k = 0; k <= H; k++) for (let i = 0; i <= W; i++) {
-    const x = x0 + i * step * 4, z = z0 + k * step * 4, out = (v, n) => v === 0 ? -4000 : v === n ? 4000 : 0;
+    const x = x0 + i * step * 4, z = z0 + k * step * 4, out = (v, n) => v === 0 ? -40000 : v === n ? 40000 : 0;
     p.setXYZ(k * (W + 1) + i, x + out(i, W), landAt(world.land, x, z) - 5, z + out(k, H));
   }
   shape.computeVertexNormals();
-  const land = new THREE.Mesh(shape, new THREE.MeshLambertMaterial({ color: 0x9b9d96 }));
+  const at = shape.attributes.uv;
+  for (let j = 0; j < p.count; j++) at.setXY(j, (p.getX(j) - x0) / ((nx - 1) * step), 1 - (p.getZ(j) - z0) / ((nz - 1) * step));
+  land = new THREE.Mesh(shape, new THREE.MeshLambertMaterial({ color: 0x9b9d96 }));
   land.frustumCulled = false; scene.add(land);
 }
 const farOf = new Map(), farAt = [];
-const boxesFar = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0), new THREE.MeshLambertMaterial(), world.far.length / 11), spires = new THREE.InstancedMesh(new THREE.ConeGeometry(.6, 1, 4).rotateY(Math.PI / 4).translate(0, .5, 0), boxesFar.material, 4);
-spires.count = 0;
-{
-  const f = world.far, turn = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
-  for (let j = 0, n = 0; j < f.length; j += 11, n++) {
-    const [i, k, x, z, y, h, w, d, a, c, spire] = f.subarray(j, j + 11), key = tileKey(i, k), color = new THREE.Color().setRGB((c >> 11 & 31) / 31, (c >> 5 & 63) / 63, (c & 31) / 31, THREE.SRGBColorSpace).multiplyScalar(.9), mesh = spire ? spires : boxesFar, id = spire ? spires.count++ : n;
-    const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), turn.setFromAxisAngle(Y, -a * Math.PI / 180), new THREE.Vector3(w, h, d));
-    mesh.setMatrixAt(id, m); mesh.setColorAt(id, color);
-    if (spire) boxesFar.setMatrixAt(n, new THREE.Matrix4().makeScale(0, 0, 0));
-    (farOf.get(key) || farOf.set(key, []).get(key)).push({ mesh, id, m });
+const farPaint = new THREE.MeshLambertMaterial(), cube = new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0);
+const spires = new THREE.InstancedMesh(new THREE.ConeGeometry(.6, 1, 4).rotateY(Math.PI / 4).translate(0, .5, 0), farPaint, 4);
+spires.count = 0; spires.frustumCulled = false; scene.add(spires);
+cube.setIndex([...cube.index.array].filter((_, j) => j < 18 || j >= 24)); // nobody sees the underside
+function addFar(f) {  // in blocks of 2 km, so that those out of sight cost nothing
+  const blocks = new Map(), group = new THREE.Group(), turn = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
+  for (let j = 0; j < f.length; j += 11) { const n = f[j + 10] ? 'spire' : Math.floor(f[j] / 8) + ' ' + Math.floor(f[j + 1] / 8); (blocks.get(n) || blocks.set(n, []).get(n)).push(j); }
+  for (const [name, list] of blocks) {
+    const mesh = name === 'spire' ? spires : new THREE.InstancedMesh(cube, farPaint, list.length);
+    list.forEach((j, id) => {
+      const [i, k, x, z, y, h, w, d, a, c] = f.subarray(j, j + 10), key = tileKey(i, k), color = new THREE.Color().setRGB((c >> 11 & 31) / 31, (c >> 5 & 63) / 63, (c & 31) / 31, THREE.SRGBColorSpace).multiplyScalar(.9);
+      const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), turn.setFromAxisAngle(Y, -a * Math.PI / 180), new THREE.Vector3(w, h, d));
+      mesh.setMatrixAt(id, m); mesh.setColorAt(id, color);
+      (farOf.get(key) || farOf.set(key, []).get(key)).push({ mesh, id, m });
+    });
+    mesh.count = list.length;
+    if (mesh !== spires) { mesh.computeBoundingSphere(); group.add(mesh); }
   }
-  boxesFar.frustumCulled = spires.frustumCulled = false; scene.add(boxesFar, spires);
+  scene.add(group);
+  return group;
 }
+addFar(world.far);
 const NOTHING = new THREE.Matrix4().makeScale(0, 0, 0);
+// What only the view from far above needs comes later: the ground with all roofs as one picture, and boxes for the middle-sized buildings
+let lower = null, asked = false;
+async function loadAbove() {
+  asked = true;
+  try {
+    const [f, picture] = await Promise.all([fetchFile('skyline'), new THREE.TextureLoader().loadAsync(`${FILES}overview.webp?v=${VERSION}`)]);
+    picture.colorSpace = THREE.SRGBColorSpace; picture.anisotropy = 8;
+    land.material.map = picture; land.material.color.set(0xffffff); land.material.needsUpdate = true;
+    lower = addFar(new Int16Array(f)); lower.visible = view.far > NEAR;
+    for (const key of drawn.keys()) skyline(key, false);
+  } catch { setTimeout(() => { asked = false; }, 5000); }
+}
 function skyline(key, on) { for (const { mesh, id, m } of farOf.get(key) || []) { mesh.setMatrixAt(id, on ? m : NOTHING); mesh.instanceMatrix.needsUpdate = true; } }
 
 // Broken buildings are drawn as boxes. A piece gets its box the first time it is drawn
@@ -842,14 +866,18 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const jitter = (a) => (Math.random() - .5) * 2 * a; // not dice(): the screen must not disturb the replay
 let shake = 0, slow = 0, wasX = view.x, wasZ = view.z;
 const inCity = (x, z) => world.exists.has(tileKey(Math.floor(x / TILE), Math.floor(z / TILE)));
+const NEAR = 1100, WIDE = 3500, MOST = 16000; // up to NEAR it looks as from close by; from WIDE on it is a map to look at and to travel on
 function aim() {
   if (!inCity(view.x, view.z)) { if (inCity(view.x, wasZ)) view.z = wasZ; else if (inCity(wasX, view.z)) view.x = wasX; else { view.x = wasX; view.z = wasZ; } } // along the edge of the map
   wasX = view.x; wasZ = view.z; view.y = landAt(world.land, view.x, view.z) + 10;
-  view.far = Math.max(180, Math.min(1100, view.far)); view.tilt = Math.max(.35, Math.min(1.45, view.tilt));
+  view.far = Math.max(180, Math.min(MOST, view.far)); view.tilt = Math.max(.35, Math.min(1.45, view.tilt));
   const c = Math.cos(view.tilt) * view.far, j = calm ? 0 : shake;
   camera.position.set(view.x + Math.sin(view.yaw) * c + jitter(j), view.y + Math.sin(view.tilt) * view.far + jitter(j), view.z + Math.cos(view.yaw) * c + jitter(j));
   camera.lookAt(view.x, view.y, view.z);
   camera.updateMatrixWorld();
+  const high = Math.max(1, view.far / NEAR); // the air gets clearer and the horizon farther as one rises
+  scene.fog.near = 900 * high; scene.fog.far = 3600 * high; camera.near = 5 * high; camera.far = 7000 * high; camera.updateProjectionMatrix();
+  if (lower) lower.visible = high > 1;
   const x = Math.round((view.x - Math.sin(view.yaw) * 120) / 64) * 64, z = Math.round((view.z - Math.cos(view.yaw) * 120) / 64) * 64; // the shadows follow in steps, or their edges would crawl
   if (sun.target.position.x !== x || sun.target.position.z !== z || !sun.userData.placed) {
     sun.userData.placed = true; sun.target.position.set(x, view.y, z); sun.position.copy(sun.target.position).add(SUN); sun.target.updateMatrixWorld();
@@ -872,7 +900,7 @@ function loadTiles(now, all) {  // all: draw everything that is here at once, el
   for (const { i, k, key } of list) {
     const tile = files.get(key);
     if (!tile) {
-      if (waiting.size >= 5 || waiting.has(key) || now < retry) continue;
+      if (view.far > WIDE || waiting.size >= 5 || waiting.has(key) || now < retry) continue;
       waiting.add(key);
       fetchFile(`${i}_${k}`).then((b) => files.set(key, readTile(b, i, k))).catch(() => { retry = performance.now() + 3000; }).finally(() => waiting.delete(key));
     } else if (!drawn.has(key) || !film && !game.here.has(key)) {
@@ -885,7 +913,8 @@ function loadTiles(now, all) {  // all: draw everything that is here at once, el
   }
   for (const [key, { tile }] of drawn) if (Math.hypot(tile.x - x, tile.z - z) > SEEN + 200 && !game.awake.some((b) => b.tile === tile && !['stand', 'gone'].includes(b.state))) dropTile(key);
   const ready = list.filter((t) => t.d < 420).every((t) => drawn.has(t.key));
-  $('message').hidden = ready || !!film;
+  if (ready && !asked) loadAbove();
+  $('message').hidden = ready || !!film || view.far > WIDE;
 }
 let sharp = Math.min(devicePixelRatio, 2);
 function resize() {
@@ -1356,7 +1385,7 @@ const PLACES = [['渋谷', -55, 10], ['原宿', 130, -1250], ['新宿', -560, -3
 $('places').append(...PLACES.map(([name, x, z]) => {
   const b = document.createElement('button');
   b.type = 'button'; b.textContent = name;
-  b.addEventListener('click', () => { $('map').close(); view.x = wasX = x; view.z = wasZ = z; aim(); });
+  b.addEventListener('click', () => { $('map').close(); view.x = wasX = x; view.z = wasZ = z; view.far = Math.min(view.far, NEAR); aim(); });
   return b;
 }));
 $('travel').addEventListener('click', () => { if (!game.held) $('map').showModal(); });

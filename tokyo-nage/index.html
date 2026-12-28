@@ -89,9 +89,12 @@ const TOUGH = 8;      // damage a building takes before it falls
 const ROUND = 180;    // seconds to play, from the first building pulled out
 // What some buildings do when thrown. hammer: a shock wave where it lands. dozer: slides on, upright. roller: tumbles on
 // spear: point first, right through everything in its way. ball: bounces, and shakes the ground each time
-const SKILLS = { '渋谷スクランブルスクエア': 'hammer', '渋谷マークシティ': 'dozer', 'SHIBUYA109': 'roller', 'セルリアンタワー東急ホテル': 'spear', '渋谷区文化総合センター大和田': 'ball' };
+// tree: comes down on its foot and topples over. boomerang: flies one round, lying flat and turning. rain: bursts high up, over a wide area
+const SKILLS = { '渋谷スクランブルスクエア': 'hammer', '渋谷マークシティ': 'dozer', 'SHIBUYA109': 'roller', 'セルリアンタワー東急ホテル': 'spear', '渋谷区文化総合センター大和田': 'ball',
+  '東京スカイツリー': 'tree', '東京タワー': 'boomerang', '東京駅丸の内駅舎': 'rain' };
+const RAIN = 8;       // how much harder than ordinary rubble the bricks of the rain hit
 const HOPS = 5, HOP = 60; // how often the ball lands, and how far each landing reaches
-const BIG_SKILL = 5, GIANT_SKILL = 2;  // hammer, dozer and spear are bigger than nearly everything: without a fixed rate, using them would always lose points. As giants they flatten so much that less is enough
+const BIG_SKILL = 5, GIANT_SKILL = 2;  // hammer, dozer, spear and tree are bigger than nearly everything: without a fixed rate, using them would always lose points. As giants they flatten so much that less is enough
 const WAVE = 120;     // how far the shock wave of the hammer reaches
 const THUD = 75;      // and that of any other giant
 const FULL = 30;      // buildings to knock down before the next one grabbed turns giant
@@ -122,7 +125,8 @@ function readTile(buffer, i, k) {
   const { head, parts: [B, V, T, ground] } = unpack(buffer), names = new Map(head.names), x0 = (i + .5) * TILE, z0 = (k + .5) * TILE, all = [];
   for (let j = 0, v = 0, t = 0; j < B.length; j += 9) {
     const [x, z, y, h, kind, nv, nt, wall, roof] = B.subarray(j, j + 9);
-    all.push({ n: names.get(j / 9) || '', x: x0 + x / 10, z: z0 + z / 10, y: y / 10, h: h / 10, kind, v: V.subarray(v, v + nv), t: new Uint16Array(T.buffer, T.byteOffset + t * 2, nt), wall: wall & 65535, roof: roof & 65535 });
+    all.push({ n: names.get(j / 9) || (Math.hypot(x0 + x / 10 - 5867, z0 + z / 10 + 2484) < 3 ? '東京駅丸の内駅舎' : ''), // the map data has no name for it
+      x: x0 + x / 10, z: z0 + z / 10, y: y / 10, h: h / 10, kind, v: V.subarray(v, v + nv), t: new Uint16Array(T.buffer, T.byteOffset + t * 2, nt), wall: wall & 65535, roof: roof & 65535 });
     v += nv; t += nt;
   }
   return { key: tileKey(i, k), i, k, x: x0, z: z0, b: all, ground };
@@ -306,6 +310,9 @@ function letGo(g, vx, vz) {  // vx, vz: speed of the hand
   if (b.skill === 'dozer') b.ang = b.spin = 0;
   if (b.skill === 'spear' && thrown) { b.vx *= 1.2; b.vz *= 1.2; b.vy = -90; b.ang = Math.abs(b.ang); b.spin = 7; }
   if (b.skill === 'ball') { b.vx *= .55; b.vz *= .55; b.hops = 0; }
+  if (b.skill === 'tree') { if (thrown) { b.ax = vz / speed; b.az = -vx / speed; } b.ang = b.spin = b.vx = b.vz = 0; b.vy = -60; }
+  if (b.skill === 'boomerang') { b.turn = thrown ? 0 : 9; if (thrown) { b.ang = Math.abs(b.ang); b.spin = b.vy = 0; } } // just dropped, it falls like any other
+  if (b.skill === 'rain') { b.vx *= .6; b.vz *= .6; b.vy = 70; b.spin *= .4; }
 }
 function cancel(g) {  // the phone took the touch away: put it back
   if (g.held) { g.log?.push([g.tick, 'cancel']); home(g.held); g.held = null; g.dirty = true; }
@@ -349,7 +356,7 @@ function again(f, dt) {  // one tick of the replay, with what the hand did then
 
 // ----- points: tons x bigger-than-your-weapon (1 to 5) x chain (1 to 3)
 function count(g, b, a) {  // a: what knocked b down
-  const t = a.by, fixed = ['hammer', 'dozer', 'spear'].includes(t.weapon.skill);
+  const t = a.by, fixed = ['hammer', 'dozer', 'spear', 'tree'].includes(t.weapon.skill);
   const up = fixed ? (t.weapon.size > 1 ? GIANT_SKILL : BIG_SKILL) : Math.min(5, Math.max(1, b.vol / t.weapon.vol * t.weapon.size ** 3)); // a giant still counts as the size it was
   if (t.weapon.size === 1 && g.power < 1) {
     g.power = Math.min(1, g.power + 1 / FULL + 1e-9);
@@ -391,7 +398,7 @@ function shatter(g, b, keep, px, py, pz) {  // keep: how much of its speed the p
     loosen(g, q, V.x * keep + px * up + rnd(j), Math.max(-60, V.y * keep) + py + dice() * j, V.z * keep + pz * up + rnd(j));
     if (n++ % 6 === 0) g.events.push({ type: 'dust', x: q.x, y: q.y, z: q.z, r: 8 + q.w });
   }
-  if ((b.skill === 'hammer' || b.size > 1) && b.state === 'fly' && b.by.weapon === b) g.waves.push({ reach: b.skill === 'hammer' ? WAVE : THUD, x: b.px, y: landAt(g.land, b.px, b.pz), z: b.pz, r: 0, from: b });
+  if ((b.skill === 'hammer' || b.size > 1 && b.skill !== 'rain') && b.state === 'fly' && b.by.weapon === b) g.waves.push({ reach: b.skill === 'hammer' ? WAVE : THUD, x: b.px, y: landAt(g.land, b.px, b.pz), z: b.pz, r: 0, from: b });
   if (g.held === b) g.held = null;
   b.state = 'gone'; g.dirty = true;
   g.events.push({ type: 'shake', size: Math.cbrt(b.vol), broke: true });
@@ -443,7 +450,7 @@ function crash(g, a, b, at, vx, vy, vz) {
 }
 
 // ----- skills
-const goesOn = (b) => b.by.weapon === b && ['dozer', 'roller', 'spear', 'ball'].includes(b.skill);
+const goesOn = (b) => b.by.weapon === b && (['dozer', 'roller', 'spear', 'ball', 'tree'].includes(b.skill) || b.skill === 'boomerang' && b.turn < 2 * Math.PI);
 const rests = (b) => b.size * (b.skill !== 'dozer' ? Math.abs(Math.cos(b.ang)) * b.h / 2 + Math.abs(Math.sin(b.ang)) * b.wide / 2 : b.h / 2); // its middle, when it touches the ground
 function hop(g, b, low) {  // the ball lands, and jumps again
   b.py = low;
@@ -451,6 +458,24 @@ function hop(g, b, low) {  // the ball lands, and jumps again
   b.vy = 38;
   g.waves.push({ reach: HOP * Math.sqrt(b.size), x: b.px, y: landAt(g.land, b.px, b.pz), z: b.pz, r: 0, from: b });
   g.events.push({ type: 'hit', size: Math.cbrt(b.vol) }, { type: 'shake', size: Math.cbrt(b.vol) });
+}
+function topple(g, b, dt) {
+  b.spin += 1.2 * Math.sin(b.ang + .1) * dt; b.ang += b.spin * dt;
+  if (b.ang < 1.52) return;
+  for (let l = THUD; l < b.h * b.size; l += THUD) g.waves.push({ reach: THUD, x: b.px - b.az * l, y: landAt(g.land, b.px - b.az * l, b.pz + b.ax * l), z: b.pz + b.ax * l, r: 0, from: b }); // the ground shakes all along it
+  shatter(g, b, .1, 0, 14, 0);
+}
+function circle(g, b, dt) {  // one round, back to the hand
+  const w = 1.4 * dt, c = Math.cos(w), s = Math.sin(w), c2 = Math.cos(5 * dt), s2 = Math.sin(5 * dt);
+  b.turn += w; b.ang += (Math.PI / 2 - b.ang) * Math.min(1, dt * 6);
+  [b.vx, b.vz] = [b.vx * c - b.vz * s, b.vx * s + b.vz * c];
+  [b.ax, b.az] = [b.ax * c2 - b.az * s2, b.ax * s2 + b.az * c2]; // lying flat, turning this axis turns the whole tower
+  b.px += b.vx * dt; b.pz += b.vz * dt; b.py += (landAt(g.land, b.px, b.pz) + 20 * b.size - b.py) * Math.min(1, dt * 4);
+  if (b.turn >= 2 * Math.PI) b.spin = 1;
+}
+function burst(g, b) {
+  shatter(g, b, 1, 0, 0, 0);
+  for (const q of b.chunks) if (q.born === g.tick) { q.vx += rnd(85); q.vz += rnd(85); q.vy -= 40 + dice() * 60; }
 }
 function push(g, b, dt) {  // along the ground, slowing down
   const v = Math.hypot(b.vx, b.vz), slow = v && Math.max(0, v - 16 * dt) / v, here = landAt(g.land, b.px, b.pz);
@@ -532,12 +557,14 @@ function step(g, dt) {
   }
   for (const b of g.awake) {
     if (b.state === 'fly' || b.state === 'push') {
-      if (b.state === 'push') push(g, b, dt);
+      if (b.state === 'push') if (b.skill === 'tree') topple(g, b, dt); else push(g, b, dt);
+      else if (b.skill === 'boomerang' && goesOn(b)) circle(g, b, dt);
       else {
         b.vy -= GRAVITY * dt; b.px += b.vx * dt; b.py += b.vy * dt; b.pz += b.vz * dt; b.ang += b.spin * dt;
         if (b.skill === 'spear' && b.by.weapon === b && b.ang > Math.PI / 2) { b.ang = Math.PI / 2; b.spin = 0; }
         const low = landAt(g.land, b.px, b.pz) + rests(b);
-        if (goesOn(b) && b.py < low) if (b.skill === 'ball') { hop(g, b, low); if (b.state === 'gone') continue; } else { b.state = 'push'; b.vy = b.spin = 0; b.py = low; g.events.push({ type: 'hit', size: Math.cbrt(b.vol) }); }
+        if (b.skill === 'rain' && b.by.weapon === b && b.vy < 0) { burst(g, b); continue; }
+        if (goesOn(b) && b.py < low) if (b.skill === 'ball') { hop(g, b, low); if (b.state === 'gone') continue; } else { b.state = 'push'; b.vy = b.spin = 0; b.py = low; if (b.skill === 'tree') { b.ly = 0; b.py -= rests(b); b.spin = .3; } g.events.push({ type: 'hit', size: Math.cbrt(b.vol) }); }
       }
       for (const q of b.chunks) {
         if (b.state !== 'fly' && b.state !== 'push') break;
@@ -547,7 +574,8 @@ function step(g, dt) {
         const o = standingAt(g, at.x, at.y, at.z);
         if (!o) continue;
         if (goesOn(b)) {  // what gives way hardly slows it; what does not stops it quickly
-          const gave = crash(g, b, o, at, b.vx, b.vy, b.vz), left = gave ? b.vol / (b.vol + (b.skill === 'spear' ? .04 : .12) * o.vol) : .6;
+          if (b.state === 'push' && b.skill === 'tree') { velocity(b, at, sp); if (!crash(g, b, o, at, sp.x, sp.y, sp.z)) b.spin *= .97; continue; }
+          const gave = crash(g, b, o, at, b.vx, b.vy, b.vz), left = gave ? b.vol / (b.vol + (['spear', 'boomerang'].includes(b.skill) ? .04 : .12) * o.vol) : b.skill === 'boomerang' ? .9 : .6;
           b.vx *= left; b.vz *= left;
           if (gave) continue;
           break;
@@ -596,7 +624,7 @@ function step(g, dt) {
     if (o && o !== q.b && o !== q.last) {  // each piece hurts a building once
       q.last = o;
       rouse(g, o);
-      o.damage += .5 * q.vol * Math.hypot(q.vx, q.vy, q.vz) / o.vol;
+      o.damage += (q.b.skill === 'rain' && q.b.by.weapon === q.b ? RAIN : 1) * .5 * q.vol * Math.hypot(q.vx, q.vy, q.vz) / o.vol;
       if (o.damage >= TOUGH) { fell(g, o, q.b, q.vx, q.vz, 5, q.y); }
       else { q.vx *= -.3; q.vz *= -.3; }
     }
@@ -1177,8 +1205,8 @@ let records = null;
 try {
   firebase.initializeApp({ apiKey: 'AIzaSyClcn7gdyPAnO3J9Ho8_yAc59vlwb7i5II', authDomain: 'kakeibo-family-874a4.firebaseapp.com',
     databaseURL: 'https://kakeibo-family-874a4-default-rtdb.asia-southeast1.firebasedatabase.app', projectId: 'kakeibo-family-874a4', appId: '1:1037397086146:web:bf832935bd57e8c260505b' });
-  // earlier rounds ('shibuya' to 'shibuya-6', with fewer skills and a smaller city) score differently, so they stay apart
-  records = firebase.database().ref(`${APP_ROOT}/scores/tokyo-1`);
+  // earlier rounds ('shibuya' to 'shibuya-6' and 'tokyo-1', with fewer skills or a smaller city) score differently, so they stay apart
+  records = firebase.database().ref(`${APP_ROOT}/scores/tokyo-2`);
 } catch { /* no connection: the game still works, only the ranking does not */ }
 const soon = (p) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 8000))]);
 const memory = { get name() { try { return localStorage.getItem('tokyo-nage-name') || ''; } catch { return ''; } }, set name(v) { try { localStorage.setItem('tokyo-nage-name', v); } catch { /* private window */ } } };
@@ -1277,7 +1305,7 @@ function board() {
   put('time', `残り ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
   $('time').classList.toggle('late', s <= 10);
   put('score', tons(game.score));
-  const skill = game.held?.skill && { hammer: '巨大ハンマー', dozer: 'ブルドーザー', roller: 'ローラー', spear: '槍', ball: '鉄球' }[game.held.skill];
+  const skill = game.held?.skill && { hammer: '巨大ハンマー', dozer: 'ブルドーザー', roller: 'ローラー', spear: '槍', ball: '鉄球', tree: 'なぎ倒し', boomerang: 'ブーメラン', rain: 'レンガの雨' }[game.held.skill];
   const full = game.power >= 1, bar = $('power'), part = Math.round(game.power * 100);
   if (bar.ariaValueNow !== String(part)) { bar.ariaValueNow = part; bar.firstChild.style.transform = `scaleX(${game.power})`; bar.classList.toggle('full', full); }
   put('throw', skill ? `${full ? '巨大' : ''}${game.held.name}：${skill}` : full ? (game.held ? '巨大化！' : '次につかむ建物が巨大化！') : t?.count ? `+${tons(t.points)}` + (t.up >= 1.1 ? ` 格上${t.up.toFixed(1)}倍` : '') + (t.chain ? ` 連鎖${t.chain}` : '') : '');

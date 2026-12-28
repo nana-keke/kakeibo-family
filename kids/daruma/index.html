@@ -461,7 +461,9 @@ function start(game=choose()) {
     press.at = performance.now()
     press.corner = press.y>610 && (press.x<70 || press.x>305)
     sound('wood')
-    resume(true)
+    // 段が飛んでいる途中は、終わるまで次を打たない（途中で切ると、段が空中に残って数えられない）
+    if (data.phase==='tobu') Object.assign(press,{origin:press.x,tap:false,travel:0})
+    else resume(true)
   }
   scene.onpointermove = e => {
     if (press?.id!==e.pointerId) return

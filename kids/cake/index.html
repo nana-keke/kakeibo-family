@@ -367,8 +367,17 @@ function start(game=choose()) {
     animate(scene.querySelector('#cake'),[0,-9,0,-4,0].map(y=>({transform:'translateY('+y+'px)'})),500)
     transition=now+500
   }
+  // ケーキの上（ふちの少し外まで）なら、点線から離れた所をなぞっても近い所に出す
+  function onCake(p) { return Math.hypot((p.x-L.ue.x)/L.ue.rx,(p.y-L.ue.y)/L.ue.ry)<=1.35 }
+  function nearest(p) { return [...free].sort((a,b)=>distance(a,p)-distance(b,p)) }
   function trace(a,b) {
+    const before=free.size
     for (const p of free) if (segment(p,a,b)<=34) squeeze(p)
+    if (free.size<before) press.quiet=0
+    else if (press.quiet>=40 && free.size && onCake(b)) {
+      squeeze(nearest(b)[0])
+      press.quiet=0
+    }
   }
   function place(p) {
     const u=L.ue, dx=p.x-u.x, dy=p.y-u.y
@@ -451,6 +460,7 @@ function start(game=choose()) {
   function move(p) {
     const d=distance(p,press)
     press.travel+=Math.min(40,d)
+    press.quiet+=Math.min(40,d)
     if (!transition && data.phase==='cream') {
       bag.style.left=p.x-L.fukuro.w/2+'px'
       bag.style.top=p.y-L.fukuro.w*L.fukuro.ratio+'px'
@@ -464,16 +474,17 @@ function start(game=choose()) {
     press=null
     bag.hidden=true
     if (scene.hasPointerCapture(a.id)) scene.releasePointerCapture(a.id)
-    if (cancel || transition || !a.remaining || a.travel>=12 || now-a.at>700 || corner(a.origin)) return
-    const near=[...free].sort((p,q)=>distance(p,a.origin)-distance(q,a.origin))
-    near.slice(0,Math.max(0,2-a.remaining+free.size)).forEach(squeeze)
+    if (cancel || transition || !a.remaining || corner(a.origin)) return
+    // ケーキの外は、短く押した時だけ（手のひらを数えない）
+    if ((a.travel>=12 || now-a.at>700) && (!onCake(a.origin) || free.size<a.remaining)) return
+    nearest(a.origin).slice(0,Math.max(0,2-a.remaining+free.size)).forEach(squeeze)
   }
   drag={cancel:()=>release(true),stop:()=>cancelAnimationFrame(frame)}
   frame=requestAnimationFrame(tick)
   scene.onpointerdown=e=>{
     if (press || e.button!==0) return
     const p=point(e)
-    press={...p,origin:p,id:e.pointerId,travel:0,at:now}
+    press={...p,origin:p,id:e.pointerId,travel:0,quiet:0,at:now}
     scene.setPointerCapture(e.pointerId)
     idle=0
     if (transition) return

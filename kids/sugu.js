@@ -18,14 +18,27 @@ let kidsLeaving = false
 // 例外: 場面を選ぶ遊び（#start が .fuda の札）は選ぶ画面から。「だれの こえ」は、触る前は鳴き声が鳴らず答えられないのでボタンを残す
 if (!document.querySelector('#start.fuda') && !location.pathname.includes('/nakigoe/')) {
   document.head.insertAdjacentHTML('beforeend', '<style>#start { display:none !important }</style>')
-  // 画面に触る前の声はブラウザに止められるので、最初に触った時に言う
-  let waiting
+  // 画面に触る前の声はブラウザに止められることがある。音を出せる画面（アプリ、一覧を押して来た時）ではすぐ言い、出せない時は最初に触った時に言う
+  let waiting, ready = navigator.userActivation?.hasBeenActive !== false
   const speech = window.speechSynthesis, speak = speech?.speak.bind(speech)
-  if (speech) speech.speak = u => { if (navigator.userActivation?.hasBeenActive === false) waiting = u; else { waiting = null; speak(u) } }
+  if (speech) speech.speak = u => { if (!ready && !navigator.userActivation.hasBeenActive) waiting = u; else { waiting = null; speak(u) } }
   document.addEventListener('pointerup', e => {
     if (waiting && !e.target.closest?.('#mute,#menu')) speak(waiting)
     waiting = null
   }, true)
+  if (!ready) try {
+    const probe = new AudioContext(), check = () => {
+      if (probe.state !== 'running') return
+      ready = true
+      probe.close()
+      if (waiting && !kidsLeaving && document.querySelector('#mute').getAttribute('aria-pressed') !== 'true') speak(waiting)
+      waiting = null
+    }
+    probe.onstatechange = check
+    probe.resume().catch(() => {})
+    document.addEventListener('pointerdown', () => { if (!ready) { probe.onstatechange = null; probe.close() } }, { capture: true, once: true })
+    check()
+  } catch {}
   const go = () => {
     const start = document.querySelector('#start')
     if (start && !kidsLeaving && !document.hidden && document.body.dataset.state === 'home') start.click()

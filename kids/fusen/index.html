@@ -359,7 +359,7 @@ function start(ids=pick(ANIMALS)) {
   const range = L.totte.down-L.totte.up
   let depth = range, amount = 0, index = 0, current, press
   let phase, elapsed, clock = 0, previous = performance.now()
-  let floats = [], oldLayer, finalLayer, finalKids, away
+  let floats = [], oldLayer, finalLayer, finalKids, away = [], order = pick([0,1,2])
   let taps = 0, stroke, direction = 0
   sound('tap')
   sayGuide('風船をふくらませてね！')
@@ -473,25 +473,25 @@ function start(ids=pick(ANIMALS)) {
       later(3600,flyAway) // 「できたね！」を言い終わってから
     }
   }
-  // 1匹が風船に引っぱられて、あせりながら画面の上へ飛んでいく
+  // 1匹ずつ順番に風船に引っぱられて、あせりながら画面の上へ飛んでいき、最後は3匹ともいなくなる
   function flyAway() {
-    const i = Math.floor(Math.random()*ids.length), child = finalKids[i]
+    const i = order.shift(), child = finalKids[i]
+    if (order.length) later(3200,flyAway)
     child.innerHTML = art(ids[i]+'_b')
     child.dataset.away = true
     if (reduced.matches) return
-    away = layer([child,...floats[i].parts])
-    away.style.zIndex = 3000
-    away.style.transformOrigin = L.goal[i].x+'px 300px'
-    enter('away')
+    const el = layer([child,...floats[i].parts])
+    el.style.zIndex = 3000
+    el.style.transformOrigin = L.goal[i].x+'px 300px'
+    away.push({el,start:clock})
     sound('away')
   }
-  function rising() {
-    const t = Math.min(1,elapsed/6500), sway = Math.sin(elapsed/420)*Math.min(1,elapsed/900)
+  function rising({el,start}) {
+    const time = clock-start, t = Math.min(1,time/6500), sway = Math.sin(time/420)*Math.min(1,time/900)
     const height = main.clientHeight/k-667+460
-    away.style.transform = `translate(${9*sway}px,${-height*t**1.6}px) rotate(${4*sway}deg)`
-    if (t < 1) return
-    away.remove()
-    enter('done')
+    el.style.transform = `translate(${9*sway}px,${-height*t**1.6}px) rotate(${4*sway}deg)`
+    if (t < 1) return true
+    el.remove()
   }
   function tick(now) {
     const dt = Math.min(50,Math.max(0,now-previous))
@@ -512,7 +512,7 @@ function start(ids=pick(ANIMALS)) {
     else if (phase === 'wait' && elapsed >= 350) nextBalloon()
     else if (phase === 'finish' && elapsed >= 900) finish()
     else if (phase === 'fade') fade()
-    else if (phase === 'away') rising()
+    away = away.filter(rising)
     floats.forEach((float,i) => float(reduced.matches ? 0 : 4*Math.sin(clock/620+i*2)))
     frame = requestAnimationFrame(tick)
   }

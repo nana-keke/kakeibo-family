@@ -974,16 +974,24 @@ function makeSound(ctx) {
     return g;
   }
   function start(source, t, len, ...at) { voices++; source.onended = () => { voices--; }; source.start(t, ...at); source.stop(t + len); }
+  const PULL = { pitch: 400, ring: .5, jump: 1.75, pop: 1.5, low: 95, rise: 2.15, rub: .2, soil: 30 }; // chosen by ear with sound_tool.html
+  let rubAt = 0;
   function noise(t, type, from, to, len, vol, attack = .004) {
     const n = ctx.createBufferSource(), f = ctx.createBiquadFilter();
     n.buffer = hiss; n.loop = true; f.type = type;
     f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(to, t + len);
     play(n.connect(f), t, len, vol, attack); start(n, t, len, Math.random() * 1.9);
   }
-  function tone(t, from, to, len, vol, type = 'sine') {
+  function tone(t, from, to, len, vol, type = 'sine', attack = .004) {
     const o = ctx.createOscillator();
     o.type = type; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + len);
-    play(o, t, len, vol, .004); start(o, t, len);
+    play(o, t, len, vol, attack); start(o, t, len);
+  }
+  function soil(t) {  // one falling crumb; not counted in voices, or thirty of them would silence the next collision
+    const n = ctx.createBufferSource(), f = ctx.createBiquadFilter(), len = .03 + Math.random() * .04;
+    n.buffer = hiss; f.type = 'bandpass'; f.Q.value = 2;
+    f.frequency.setValueAtTime(900 + Math.random() * 1800, t); f.frequency.exponentialRampToValueAtTime(600, t + len);
+    play(n.connect(f), t, len, .5, .002); n.start(t, Math.random() * 1.9); n.stop(t + len);
   }
   // phone speakers lose everything below about 200 Hz, so each heavy sound also has a middle part
   const rumble = ctx.createBufferSource(), low = ctx.createBiquadFilter(), level = ctx.createGain();
@@ -1010,8 +1018,17 @@ function makeSound(ctx) {
   const ready = Promise.all([.1, .4, .7, 1].map(boom)).catch(() => {}); // without it, play on with the other sounds
   return {
     ready,
-    pull(v) { level.gain.setTargetAtTime(v * .3, ctx.currentTime, .05); low.frequency.setTargetAtTime(220 + v * 380, ctx.currentTime, .05); },
-    pulled(size) { const t = ctx.currentTime, k = Math.min(1, size / 90); tone(t, 260 - 90 * k, 45, .35 + .3 * k, .8); noise(t, 'lowpass', 2600, 250, .3 + .4 * k, .8); noise(t, 'bandpass', 1000, 380, .4 + .4 * k, 1.6); },
+    grind(v) { level.gain.setTargetAtTime(v * .3, ctx.currentTime, .05); low.frequency.setTargetAtTime(220 + v * 380, ctx.currentTime, .05); },
+    pull(p) {  // called in every frame of the pull, p goes 0 to 1: short rubs that climb
+      const now = ctx.currentTime, t = Math.max(now, rubAt), at = PULL.low * (1 + (PULL.rise - 1) * p);
+      if (rubAt > now + .035) return; // the next rub is planned just ahead, so slow frames leave no gaps
+      rubAt = t + .07; tone(t, at, at * 1.24, .065, PULL.rub * (.5 + .8 * p), 'triangle', .02);
+    },
+    pulled(size) {
+      const t = ctx.currentTime, k = Math.min(1, size / 90), f = PULL.pitch * (1 - .25 * k);
+      tone(t, f / PULL.jump, f * 1.1, .05, .9 * PULL.pop, 'sine', .003); tone(t + .03, f, f * .93, PULL.ring, PULL.pop, 'sine', .006); noise(t, 'highpass', 3000, 2500, .012, .5 * PULL.pop, .001);
+      for (let i = 0; i < PULL.soil * (.4 + .6 * k); i++) soil(t + .12 + Math.random() * (.25 + .5 * k));
+    },
     thrown(size) { const t = ctx.currentTime, k = Math.min(1, size / 90); noise(t, 'bandpass', 1100 - 600 * k, 260, .4 + .4 * k, .7, .09); },
     hit(size) {
       const k = Math.min(1, size / 70), b = booms[Math.round(k * 3)];
@@ -1093,7 +1110,8 @@ function react(e) {
 let frame = 0; // a piece that moved in several ticks is drawn once
 function draw(dt) {
   for (const e of game.events.splice(0)) react(e);
-  noisy()?.pull(game.held?.state === 'pull' ? .25 + .75 * Math.min(1, game.held.t) : game.awake.some((b) => b.state === 'push') ? 1 : 0);
+  if (game.held?.state === 'pull') noisy()?.pull(Math.min(1, game.held.t));
+  noisy()?.grind(game.awake.some((b) => b.state === 'push') ? 1 : 0);
   let moved = game.moved.length > 0;
   for (const b of game.awake) {
     const still = b.state === 'stand' || b.state === 'gone';

@@ -69,7 +69,7 @@ dialog button:focus-visible { outline: 3px solid #17202a; outline-offset: 2px; }
 <form id="entry"><label for="name">ランキングに載せる名前</label><input id="name" maxlength="10" autocomplete="nickname" required><button>載せる</button></form>
 <p class="note" id="sent" role="status"></p><ol id="ranks"></ol><button id="rename" class="plain" type="button">名前を変える</button><button id="next" class="main" type="button">もう一度</button><button id="look" type="button">街を見る</button></dialog>
 <dialog id="table"><p>ランキング</p><p class="note" id="table-note" role="status"></p><ol id="table-ranks"></ol><button id="close" type="button">閉じる</button></dialog>
-<script src="city.js?v=3"></script><!-- raise the number whenever city.js changes: browsers keep the old one -->
+<script src="city.js?v=4"></script><!-- raise the number whenever city.js changes: browsers keep the old one -->
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script type="module">
@@ -108,11 +108,11 @@ function dice() {
 
 function newGame(city) {
   const n = Math.ceil((city.half * 2 + 160) / CELL);
-  const g = { land: city.land, n, off: n * CELL / 2, who: new Int16Array(n * n), top: new Float32Array(n * n), pile: new Float32Array(n * n),
+  const g = { land: city.land, n, off: n * CELL / 2, who: new Int16Array(n * n).fill(-1), top: new Float32Array(n * n), pile: new Float32Array(n * n),
     dirty: true, buildings: [], chunks: [], active: [], moved: [], events: [], waves: [], held: null, tx: 0, tz: 0,
     started: false, left: ROUND, over: false, score: 0, power: 0, throws: [], tick: 0, log: [] }; // log: what the hand did, for the replay
   for (const c of city.b) {
-    const h = c.h / 10, s = c.s / 10, b = { i: g.buildings.length, name: c.n || (c.u ? '高架・歩道橋' : ''), skill: SKILLS[c.n], x: c.x / 10, z: c.z / 10, gy: c.y / 10, h, chunks: [], cols: [], vol: 0, wide: s };
+    const h = c.h / 10, s = c.s / 10, b = { i: g.buildings.length, name: c.n || (c.u ? '高架・歩道橋' : ''), skill: SKILLS[c.n], x: c.x / 10, z: c.z / 10, gy: c.y / 10, h, chunks: [], cols: [], vol: 0, wide: s, mapped: false };
     for (let k = 0; k < c.k.length; k += 3) {
       const x = c.k[k] / 10, z = c.k[k + 1] / 10, top = c.k[k + 2] / 10, under = c.u ? c.u[k / 3] / 10 : 0, tall = top - under, layers = Math.max(1, Math.round(tall / s));
       b.cols.push({ x, z, top, under });
@@ -125,6 +125,7 @@ function newGame(city) {
     b.count = b.chunks.length;
     home(b); g.buildings.push(b);
   }
+  g.plots = city.plots ||= plotsOf(g);
   return g;
 }
 
@@ -158,15 +159,29 @@ const cellsUnder = (g, x, z, w, f) => {
     for (let k = Math.floor((z - w / 2 + g.off) / CELL + .5); k < (z + w / 2 + g.off) / CELL - .5 + 1e-6; k++)
       if (i >= 0 && k >= 0 && i < g.n && k < g.n) f(k * g.n + i);
 };
-function mapStanding(g) {
-  g.who.fill(-1); g.top.fill(0);
-  for (const b of g.buildings) if (b.state === 'stand' || b.state === 'pull') {
-    if (!b.cells) {  // its squares never change while it stands: work them out once
-      const best = new Map();
-      for (const c of b.cols) cellsUnder(g, b.x + c.x, b.z + c.z, b.wide > CELL ? Math.max(CELL, b.chunks[0].w) : CELL, (k) => best.set(k, Math.max(best.get(k) || 0, b.gy + c.top)));
-      b.cells = [...best.keys()]; b.tops = [...best.values()];
+// The squares each building stands on never change, so they are worked out once per city
+function plotsOf(g) {
+  const p = { cells: [], tops: [], over: [] }; // over: the buildings above each square, lowest number first
+  for (const b of g.buildings) {
+    const best = new Map();
+    for (const c of b.cols) cellsUnder(g, b.x + c.x, b.z + c.z, b.wide > CELL ? Math.max(CELL, b.chunks[0].w) : CELL, (k) => best.set(k, Math.max(best.get(k) || 0, b.gy + c.top)));
+    p.cells.push([...best.keys()]); p.tops.push([...best.values()]);
+    for (const [k, top] of best) (p.over[k] ||= []).push(b, top);
+  }
+  for (const o of p.over) if (o) for (let i = 0; i < o.length; i += 2) o[i] = o[i].i;
+  return p;
+}
+function mapStanding(g) {  // only the squares of buildings that came or went
+  for (const b of g.buildings) {
+    const on = b.state === 'stand' || b.state === 'pull';
+    if (on === b.mapped) continue;
+    b.mapped = on;
+    for (const k of g.plots.cells[b.i]) {
+      let top = 0, who = -1;
+      const o = g.plots.over[k];
+      for (let i = 0; i < o.length; i += 2) if (o[i + 1] > top && g.buildings[o[i]].mapped) { top = Math.fround(o[i + 1]); who = o[i]; }
+      g.top[k] = top; g.who[k] = who;
     }
-    for (let i = 0; i < b.cells.length; i++) { const k = b.cells[i]; if (b.tops[i] > g.top[k]) { g.top[k] = b.tops[i]; g.who[k] = b.i; } }
   }
   g.dirty = false;
 }
@@ -215,7 +230,7 @@ function save(g) {
   const by = (o) => g.throws.indexOf(o.by);
   return { seed, tick: g.tick, line: g.log.length, held: g.held.i, tx: g.tx, tz: g.tz, started: g.started, left: g.left, score: g.score, power: g.power, pile: g.pile.slice(),
     throws: g.throws.map((t) => ({ ...t, weapon: t.weapon.i, shot: null })),
-    buildings: g.buildings.map((b) => ({ ...b, by: by(b), drawn: '' })),
+    buildings: g.buildings.map((b) => ({ ...b, by: by(b), drawn: '', mapped: false })),
     active: g.active.map((q) => ({ ...q, b: q.b.i, last: q.last?.i, slide: q.slide && { ...q.slide }, box: undefined })),
     waves: g.waves.map((w) => ({ ...w, from: w.from.i })) };
 }
@@ -935,7 +950,7 @@ try {
   firebase.initializeApp({ apiKey: 'AIzaSyClcn7gdyPAnO3J9Ho8_yAc59vlwb7i5II', authDomain: 'kakeibo-family-874a4.firebaseapp.com',
     databaseURL: 'https://kakeibo-family-874a4-default-rtdb.asia-southeast1.firebasedatabase.app', projectId: 'kakeibo-family-874a4', appId: '1:1037397086146:web:bf832935bd57e8c260505b' });
   // earlier rounds ('shibuya' to 'shibuya-3', without skills, without giants, with a smaller city) score differently, so they stay apart
-  records = firebase.database().ref(`${APP_ROOT}/scores/shibuya-4`);
+  records = firebase.database().ref(`${APP_ROOT}/scores/shibuya-5`);
 } catch { /* no connection: the game still works, only the ranking does not */ }
 const soon = (p) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 8000))]);
 const memory = { get name() { try { return localStorage.getItem('tokyo-nage-name') || ''; } catch { return ''; } }, set name(v) { try { localStorage.setItem('tokyo-nage-name', v); } catch { /* private window */ } } };

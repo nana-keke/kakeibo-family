@@ -224,3 +224,60 @@ window.ART = Object.assign(window.ART || {}, {
     </g>
   </svg>`,
 });
+
+// おいもほりの表情差分
+(() => {
+  const ink = '#293953';
+  const svg = (w,h,body,line=3.5) =>
+    `<svg viewBox="0 0 ${w} ${h}" xmlns="http://www.w3.org/2000/svg"><g stroke="${ink}" stroke-width="${line}" stroke-linecap="round" stroke-linejoin="round">${body}</g></svg>`;
+  const pair = (width,part) => part + `<g transform="translate(${width} 0) scale(-1 1)">${part}</g>`;
+  const drop = `<path fill="#80dfff" d="M10 2C9 6 2 12 2 16A8 8 0 0 0 18 16C18 11 12 6 10 2Z"/>
+    <path fill="none" stroke="white" stroke-width="2.6" d="M6 16Q6 14 8 12"/>`;
+  const sweat = (x,y,s) => `<g transform="translate(${x} ${y}) rotate(17) scale(${s})" stroke-width="3.5">${drop}</g>`;
+  const wideEyes = (x,y,s) => pair(x*2,`<g transform="translate(${x} ${y}) scale(${s})">
+    <path fill="none" stroke-width="3.4" d="M-26-11Q-21-11-16-16"/>
+    <ellipse cx="-20" rx="8" ry="9" fill="white" stroke-width="3"/>
+    <circle cx="-18" cy="1" r="3.6" fill="${ink}" stroke="none"/>
+    <circle cx="-19" cy="0" r="1.1" fill="white" stroke="none"/>
+  </g>`);
+  const wobble = (x,y,s) => `<path transform="translate(${x} ${y}) scale(${s})" fill="none" stroke-width="3.6" d="M-10 2Q-7-4-2 0T5 0Q8-3 10 1"/>`;
+
+  const worm = window.ART['imo/mimizu']
+    .replace('60 80','60 116')
+    .replace('M12 16Q14 11 20 10','M17 81C17 94 23 105 34 112C43 116 49 109 43 103C40 98 43 90 43 81')
+    .replace('fill="none" stroke="#ffdae0"','fill="#ff9eb2" stroke="#293953"')
+    .replace('<g stroke="none">',`<path fill="none" stroke="#c85878" stroke-width="2.5" d="M18 88Q30 92 42 87M25 102Q33 103 40 98"/>
+      <path fill="none" stroke="#ffdae0" d="M15 10Q18 8 21 8"/>
+      <g stroke="none">`)
+    .replace(/<ellipse cx="17"[\s\S]*?(?=<ellipse cx="13\.5")/,'')
+    .replace(/<path fill="none" stroke-width="2.5" d="M21 29[^>]+>/,wideEyes(26.5,21.5,.5)+wobble(26.5,31,.59)+sweat(44,8,.49));
+  const mole = window.ART['imo/mogura']
+    .replace(/<path fill="none" d="M-7 1Q0-10 7 1"[^>]+>/g,'')
+    .replace('<ellipse cx="60" cy="56"',wideEyes(60,43,1)+sweat(93,23,.85)+'<ellipse cx="60" cy="56"')
+    .replace(/<path fill="#ff8178" d="M50 0[^>]+>/,wobble(60,1,.8));
+
+  const standing = alarm => {
+    const eyes = alarm ? wideEyes(40,30,.72)+sweat(64,13,.62) :
+      pair(80,`<ellipse cx="26" cy="30" rx="4.4" ry="5.6" fill="${ink}" stroke="none"/>
+        <circle cx="25" cy="28" r="1.7" fill="white" stroke="none"/>`);
+    const mouth = alarm ? wobble(40,50,.78) :
+      '<path fill="#ff8178" stroke-width="2.6" d="M32 48Q40 50 48 48C47 58 33 58 32 48Z"/>';
+    const paw = alarm ? 'translate(12 45) rotate(-24)' : 'translate(22 64)';
+    return svg(80,110,pair(80,'<ellipse cx="21" cy="98" rx="12" ry="8" fill="#b78066"/>')+
+      `<path fill="#916459" d="M40 7C65 7 74 29 73 54C72 79 72 101 40 101C8 101 8 79 7 54C6 29 15 7 40 7Z"/>
+       <path fill="none" stroke-width="2" d="M38 8Q36 6 38 4M42 8Q40 6 42 4"/>
+       <ellipse cx="40" cy="48" rx="27" ry="17" fill="#ffe8c2" stroke="none"/>`+
+      pair(80,'<ellipse cx="19" cy="40" rx="6.4" ry="3.6" fill="#ff9386" stroke="none"/>')+
+      eyes+`<ellipse cx="40" cy="40" rx="10" ry="7" fill="#fb8f86"/>
+       <ellipse cx="37" cy="38" rx="3" ry="1.6" fill="#ffdfce" stroke="none"/>`+mouth+
+      pair(80,`<g transform="${paw}"><ellipse rx="10" ry="9" fill="#ffbe9d"/>
+        <path fill="none" stroke="#b7735a" stroke-width="2" d="M-4-5l2 4M1-6l2 4"/></g>`));
+  };
+  window.ART = Object.assign(window.ART || {}, {
+    'imo/mimizu_a': worm,
+    'imo/mogura_c': standing(false),
+    'imo/mogura_c_a': standing(true),
+    'imo/mogura_a': mole,
+    'imo/ase': svg(20,26,drop,3),
+  });
+})();

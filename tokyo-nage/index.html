@@ -165,7 +165,7 @@ function standingAt(g, x, y, z) {
   const k = cellAt(g, x, z);
   if (k < 0 || y >= g.top[k]) return null;
   const b = g.buildings[g.who[k]];
-  return b.state === 'stand' || b.state === 'pull' ? b : null; // the map is made anew only once a tick
+  return b && (b.state === 'stand' || b.state === 'pull') ? b : null; // none on bare land below height 0; the map is made anew only once a tick
 }
 
 // ----- the player's hand

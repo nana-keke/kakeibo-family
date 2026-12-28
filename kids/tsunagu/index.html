@@ -1,0 +1,598 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>でんきを つなごう</title>
+<style>
+* { box-sizing:border-box }
+body { -webkit-touch-callout:none; margin:0; color:#414946; background:#f8f7f2; font: bold 22px system-ui,sans-serif;
+  text-align:center; user-select:none; -webkit-user-select:none }
+button { font:inherit; color:inherit; background:#fffffff2; border:0; border-radius:24px;
+  box-shadow:0 3px 0 #35463d20; cursor:pointer; touch-action:none; padding:0 }
+button:active { background:#f1f1ec }
+svg { display:block; width:100%; height:100%; pointer-events:none }
+#mute { position:absolute; top:12px; right:12px; z-index:5;
+  width:52px; height:52px; border-radius:50%; padding:10px }
+#mute[aria-pressed=true] .waves, #mute[aria-pressed=false] .cross { display:none }
+
+.missing { display:block; width:100%; height:100%; border-radius:50%; background:#ff9662 }
+
+
+@keyframes sway { from { transform:rotate(-4deg) } to { transform:rotate(4deg) } }
+@keyframes lift { to { transform:translateY(-7px) } }
+.kikai[data-state=ugoku] { animation:sway .45s infinite alternate ease-in-out; transform-origin:bottom }
+.kikai[data-state=ugoku]:nth-child(even) { animation-name:lift }
+.denchi .missing { background:#62d7bf; border-radius:12px }
+body[data-state=play] #scene { cursor:pointer }
+html, body { overflow:hidden; touch-action:none; overscroll-behavior:none }
+body { padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }
+main { position:relative; max-width:430px; margin:auto; overflow:hidden; background:#88dbff;
+  height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) }
+#screen { position:absolute; inset:0 }
+#scene { position:absolute; left:50%; bottom:0; width:375px; height:667px; transform-origin:bottom center }
+#scene div { position:absolute; pointer-events:none }
+#scene svg { overflow:visible }
+#home { position:absolute; top:12px; left:12px; width:52px; height:52px; padding:11px; border-radius:50%; z-index:5 }
+
+#start, #again { position:absolute; left:50%; translate:-50% 0; height:84px }
+#start { background:#ffcc45; width:84px; border-radius:50%; padding:20px 16px 20px 22px }
+#again { background:white; padding:14px; animation:deru .9s steps(1,end) }
+@keyframes deru { from { visibility:hidden } }
+.good { left:126.5px; top:434px; width:122px; height:122px; z-index:4000;
+  display:grid; grid-template:100% / 100%; place-items:center; animation:cheer .65s }
+@keyframes cheer { 0% { transform:scale(.6) } 55% { transform:scale(1.2) } }
+.confetti { position:absolute; inset:0; margin:auto; width:8px; height:14px; border-radius:2px;
+  background:#ef8079; rotate:var(--angle); transform:translateY(-42px);
+  animation:scatter 1.2s forwards }
+.confetti:nth-of-type(3n) { background:#55bfa5 }
+.confetti:nth-of-type(3n+1) { background:#efb539 }
+@keyframes scatter {
+  70% { opacity:1 }
+  to { transform:translateY(-135px) rotate(240deg); opacity:0 }
+}
+@media (prefers-reduced-motion:reduce) {
+  * { animation:none !important }
+  .confetti { display:none }
+  #again { animation:deru .9s steps(1,end) !important }
+}
+</style>
+<meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+.others { background:#fffffff2; box-shadow:0 3px 0 #35463d20; display:grid; grid-template-columns:1fr 1fr; gap:4px; -webkit-tap-highlight-color:transparent; touch-action:none }
+.others img { display:block; width:100%; height:100%; min-height:0; object-fit:cover; border-radius:22%; pointer-events:none }
+#menu { position:absolute; top:12px; right:12px; z-index:5; width:72px; height:72px; padding:8px; border-radius:22px }
+#mute { left:12px; right:auto }
+/* 右上はいつでも「一覧へ戻る」だけ（左上は消音。12/26 本人の指定）。遊び側の家のボタンは出さない */
+#home { display:none !important }
+body:not([data-state=home]) #menu { width:56px; height:56px; padding:6px; border-radius:18px }
+#next { position:absolute; display:block; padding:6px; border-radius:24px }
+#next svg { position:absolute; right:-6px; bottom:-6px; width:44px; height:44px; pointer-events:none }
+</style>
+<script src="../kagi.js" data-kazoku></script>
+<script src="../memo.js" data-no="184" data-name="でんきを つなごう"></script>
+<body data-state="home">
+<main>
+<a id="menu" class="others" href="../" aria-label="ほかのあそび" data-next="ido" draggable="false"><img src="../shovel.jpg" alt="" draggable="false"><img src="../gohan.jpg" alt="" draggable="false"><img src="../yuki.jpg" alt="" draggable="false"><img src="../pizza.jpg" alt="" draggable="false"></a>
+<button id="mute" aria-label="しょうおん" aria-pressed="false">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M3 9H7L12 5V19L7 15H3Z"/>
+    <path class="waves" d="M16 9Q19 12 16 15M19 6Q25 12 19 18"/>
+    <path class="cross" d="M16 9L22 15M22 9L16 15"/>
+  </svg>
+</button>
+<div id="screen"></div>
+</main>
+<script src="common.js"></script>
+<script src="art.js"></script>
+<script src="layout.js"></script>
+<script>
+const KO = ['usagi','saru','neko','buta']
+const KIKAI = ['denkyu','senpu','robo','radio','mixer','kisha']
+const L = LAYOUT
+const colors = {p_aka:'#ff7f7f',p_ao:'#6db8f2',p_kiiro:'#ffd257',p_midori:'#7ccf7f'}
+const main = document.querySelector('main')
+const board = document.querySelector('#screen')
+const state = document.body.dataset
+let drag, width, scene, k
+const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+const mute = document.querySelector('#mute')
+const tones = {tap:[420,540,.08], click:[1250,310,.055,.045], spring:[210,430,.19,.05], motor:[300,550,.2,.055],
+  patan:[360,135,.085,.06], right:[650,980,.16,.065], high:[820,1230,.18,.06]}
+const voices = new Map()
+let audio, muted = false
+function enableAudio() {
+  try {
+    audio ||= new AudioContext()
+    if (audio.state !== 'running') audio.resume().catch(()=>{})
+  } catch {}
+}
+document.addEventListener('pointerdown', enableAudio, true)
+document.addEventListener('pointerup', enableAudio, true)
+document.addEventListener('keydown', enableAudio, true)
+function silence() {
+  for (const voice of voices.values()) {
+    voice.disconnect?.()
+    voice.stop()
+  }
+  voices.clear()
+}
+// できたときのファンファーレ: [音の高さ, 始まり, 長さ, 音量]
+const FANFARE = [[[67,55],0,.12,.1], [[67,55],.15,.12,.1], [[67,55],.3,.12,.1],
+  [[72,60],.45,.2,.1], [[76,64],.68,.2,.1], [[60,67,72,76,79],.92,1,.075]]
+function fanfare(now) {
+  const out = audio.createGain()
+  out.connect(audio.destination)
+  voices.set('done',{disconnect:() => out.disconnect(), stop() {}})
+  for (const [midis,delay,length,volume] of FANFARE)
+    for (const midi of midis) for (const detune of [-6,6]) {
+      const at = now+delay, end = at+length
+      const voice = audio.createOscillator(), filter = audio.createBiquadFilter(), gain = audio.createGain()
+      voice.type = 'sawtooth'
+      voice.frequency.value = 440*2**((midi-69)/12)
+      voice.detune.value = detune
+      filter.type = 'lowpass'
+      filter.frequency.setValueAtTime(1280,at)
+      filter.frequency.linearRampToValueAtTime(3200,at+.06)
+      filter.frequency.linearRampToValueAtTime(1600,end)
+      gain.gain.setValueAtTime(.0001,at)
+      gain.gain.linearRampToValueAtTime(volume,at+.025)
+      gain.gain.setValueAtTime(volume*.8,at+length*.55)
+      gain.gain.exponentialRampToValueAtTime(.0001,end)
+      voice.connect(filter).connect(gain).connect(out)
+      voice.start(at)
+      voice.stop(end)
+    }
+}
+function sound(kind,index=0) {
+  if (!audio || muted || document.hidden) return
+  try {
+    const now = audio.currentTime
+    if (kind === 'done') return fanfare(now)
+    const [from,to,length,volume=.095] = tones[kind]
+    const gain = audio.createGain()
+    const voice = audio.createOscillator()
+    voice.frequency.setValueAtTime(from*(1+index*.2),now)
+    voice.frequency.exponentialRampToValueAtTime(to*(1+index*.2),now+length)
+    voice.connect(gain)
+    gain.gain.setValueAtTime(0,now)
+    gain.gain.linearRampToValueAtTime(volume,now+.012)
+    gain.gain.linearRampToValueAtTime(0,now+length)
+    gain.connect(audio.destination)
+    voices.get(kind)?.stop()
+    voices.set(kind,voice)
+    voice.onended = () => { if (voices.get(kind) === voice) voices.delete(kind) }
+    voice.start(now)
+    voice.stop(now+length)
+  } catch {}
+}
+function stopGuide() {
+  try { window.speechSynthesis?.cancel() } catch {}
+}
+function findVoice() {
+  try {
+    // iPhoneの一覧にはロボット風の声（Eloquence）も混ざるので後回しにし、高品質版があれば優先する
+    const rank = ({voiceURI,name}) => /eloquence|\b(Eddy|Flo|Grandma|Grandpa|Reed|Rocko|Sandy|Shelley)\b/i.test(voiceURI+' '+name) ? 0
+      : /enhanced|premium|拡張|プレミアム/i.test(voiceURI+' '+name) ? 2 : 1
+    return window.speechSynthesis?.getVoices().filter(v => /^ja(-|$)/i.test(v.lang) && v.localService === true)
+      .sort((a,b) => rank(b)-rank(a))[0]
+  } catch {}
+}
+findVoice() // 初回の操作前に音声一覧の読み込みを始める
+function sayGuide(text) {
+  if (muted || document.hidden) return
+  stopGuide()
+  const voice = findVoice()
+  if (!voice) return
+  try {
+    const utterance = new SpeechSynthesisUtterance(text)
+    utterance.lang = voice.lang
+    utterance.voice = voice
+    window.speechSynthesis.speak(utterance)
+  } catch {}
+}
+mute.onclick = () => {
+  muted = !muted
+  mute.setAttribute('aria-pressed',muted)
+  if (muted) {
+    silence()
+    stopGuide()
+  } else sound('tap')
+}
+
+function common(id) {
+  return window.ART?.['common/'+id] || '<span class="missing"></span>'
+}
+const timers = new Set()
+function later(ms,fn) {
+  const id = setTimeout(() => { timers.delete(id); fn() },ms)
+  timers.add(id)
+  return id
+}
+function animate(el,frames,ms,fill='none') {
+  if (!reduced.matches) el.animate(frames,{duration:ms,easing:'ease-out',fill})
+}
+function bounce(el) {
+  animate(el,[{transform:'none'},{transform:'translateY(-7px)'},{transform:'none'}],300)
+}
+let primary
+document.addEventListener('pointerdown',e => {
+  if (e.isPrimary && e.button === 0) primary = e.pointerId
+},true)
+document.addEventListener('click',e => {
+  if (e.pointerType && e.pointerId !== primary) e.stopPropagation()
+},true)
+document.oncontextmenu = e => e.preventDefault()
+function reset(screen) {
+  timers.forEach(id => clearTimeout(id))
+  timers.clear()
+  drag?.stop()
+  drag = null
+  silence()
+  stopGuide()
+  state.state = screen
+  main.style.height = ''
+  width = innerWidth
+  if (screen === 'play') main.style.height = main.clientHeight+'px'
+  k = Math.max(main.clientWidth/375,main.clientHeight/667)
+  board.innerHTML = screen === 'home' ? '' : `<button id="home" aria-label="はじめにもどる">
+    <svg viewBox="0 0 24 24"><path d="M3 10L12 2L21 10V21H15V14H9V21H3Z" fill="none"
+      stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>`
+  if (screen !== 'home') board.firstChild.onclick = home
+  board.insertAdjacentHTML('beforeend','<div id="scene"></div>')
+  scene = board.lastChild
+  scene.style.transform = 'translateX(-50%) scale('+k+')'
+  put(screen === 'done' ? 'bg_goal' : 'bg',{x:187.5,y:667,w:375},667/375,0)
+}
+
+function art(id) {
+  return window.ART?.['tsunagu/'+id] || (id === 'bg' ? '' : '<span class="missing"></span>')
+}
+function put(id,{x,y,w},ratio,z) {
+  const el = document.createElement('div')
+  el.style.cssText = `left:${x-w/2}px;top:${y-w*ratio}px;width:${w}px;height:${w*ratio}px;z-index:${z}`
+  el.innerHTML = art(id)
+  scene.append(el)
+  return el
+}
+function mid(id,x,y,w,ratio,z) {
+  return put(id,{x,y:y+w*ratio/2,w},ratio,z)
+}
+function sample(list,n) {
+  const pool = [...list]
+  return Array.from({length:n},() => pool.splice(Math.floor(Math.random()*pool.length),1)[0])
+}
+let lastLeft
+function choose() {
+  const machines = sample(KIKAI,6)
+  if (machines[0]===lastLeft) [machines[0],machines[1]] = [machines[1],machines[0]]
+  lastLeft = machines[0]
+  return {machines,animals:sample(KO,3)}
+}
+function setup(game,round) {
+  const layer = document.createElement('div')
+  layer.style.cssText = 'inset:0;z-index:10'
+  scene.append(layer)
+  const hues = sample(Object.keys(colors),3)
+  const order = sample([0,1,2],3)
+  if (order.every((v,i)=>v===i)) order.push(order.shift())
+  const machines = L.kikai.map((p,i)=>{
+    const id = game.machines[round*3+i]
+    const el = put(id,{...p,w:L.kikaiW},L.kikaiR,10)
+    el.className = 'kikai'
+    Object.assign(el.dataset,{id,iro:hues[order.indexOf(i)],state:'tomaru'})
+    layer.append(el)
+    return el
+  })
+  const wires = document.createElement('div')
+  wires.style.cssText = 'inset:0;z-index:12'
+  layer.append(wires)
+  wires.innerHTML = '<svg viewBox="0 0 375 667">'+L.kikai.map(({x},i)=>
+    `<rect x="${x-25}" y="304" width="50" height="40" rx="12" fill="${colors[machines[i].dataset.iro]}" stroke="#293953" stroke-width="4"/>`).join('')+'</svg>'
+  const svg = wires.firstChild
+  const plugs = L.denchi.map((d,i)=>{
+    const j = order[i], iro = hues[i]
+    svg.insertAdjacentHTML('beforeend',`<g fill="none" stroke-linecap="round"><path stroke="#293953" stroke-width="13"/><path stroke="${colors[iro]}" stroke-width="7"/><circle r="5" fill="#fff998" style="display:none"/></g>`)
+    const [edge,line,light] = svg.lastElementChild.children
+    const battery = put('denchi',{...d,w:L.denchiW},96/76,15)
+    battery.className = 'denchi'
+    const el = mid(iro,d.x,L.plugY,L.plugW,70/60,20)
+    el.className = 'plug'
+    Object.assign(el.dataset,{iro,state:'mada'})
+    if (!el.querySelector('svg')) el.firstChild.style.background = colors[iro]
+    layer.append(battery,el)
+    const origin = {x:d.x,y:L.plugY}
+    const target = {x:L.kikai[j].x,y:L.sasu+18}
+    function move({x,y}) {
+      el.style.left = x-L.plugW/2+'px'
+      el.style.top = y-L.plugW*35/60+'px'
+      const curve = `M${d.x} 565C${d.x} ${(565+y)/2+40} ${x} ${y+90} ${x} ${y+26}`
+      for (const path of [line,edge]) path.setAttribute('d',curve)
+    }
+    move(origin)
+    return {el,origin,target,move,line,light,machine:machines[j]}
+  })
+  return {layer,plugs}
+}
+function home() {
+  reset('home')
+  const game = choose()
+  Object.assign(scene.dataset,{count:0,phase:"tsunagu"})
+  setup(game,0)
+  board.insertAdjacentHTML('beforeend',`<button id="start" aria-label="はじめる">
+    <svg viewBox="0 0 56 56"><path d="M12 7L48 28L12 49Z" fill="#293953" stroke="#293953" stroke-width="7" stroke-linejoin="round"/></svg></button>`)
+  const button = board.querySelector('#start')
+  button.style.left = main.clientWidth/2+(L.start.x-187.5)*k+'px'
+  button.style.top = main.clientHeight-(667-L.start.y)*k-42+'px'
+  button.onclick = () => start(game)
+}
+function done(game) {
+  const old = [...scene.children]
+  reset('done')
+  const previous = document.createElement('div')
+  previous.style.cssText = 'inset:0;z-index:1000'
+  for (const el of old) {
+    for (const item of el.querySelectorAll('[class]')) item.removeAttribute('class')
+    previous.append(el)
+  }
+  scene.append(previous)
+  animate(previous,[{opacity:1},{opacity:0}],400,'forwards')
+  if (reduced.matches) previous.remove()
+  else later(400,()=>previous.remove())
+  game.animals.forEach((id,i) => {
+    const el = put(id+'_a',L.goal.ko[i],140/120,300+i)
+    el.className = 'ko'
+    el.dataset.id = id
+  })
+  scene.insertAdjacentHTML('beforeend',`<div class="good" role="img" aria-label="できたね">
+      ${common('good')}${Array.from({length:12},(_,i) =>
+        `<span class="confetti" style="--angle:${i*30}deg"></span>`).join('')}</div>`)
+  board.insertAdjacentHTML('beforeend',`<button id="again" aria-label="もういっかい">
+      <svg viewBox="0 0 56 56" fill="none" stroke="#293953" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M44 17A20 20 0 1 0 47 35M44 5V18H31"/></svg></button>`)
+  const again = board.querySelector('#again')
+  again.style.width = 270*k+'px'
+  again.style.top = (main.clientHeight-(667-564)*k)+'px'
+  again.onclick = () => start()
+  sound('done')
+  later(1800,() => sayGuide('できたね！')) // ファンファーレの後に言う
+}
+
+
+function distance(a,b) { return Math.hypot(a.x-b.x,a.y-b.y) }
+function start(game=choose()) {
+  reset('play')
+  const data = scene.dataset
+  Object.assign(data,{count:0,phase:'tsunagu'})
+  let set = setup(game,0), count = 0
+  let press, action, job, frame, previous = performance.now(), idle = 0
+  sound('tap')
+  sayGuide('おなじ いろに つないでね！')
+  function run(ms,draw,finish) {
+    action = null
+    idle = 0
+    job = {ms,draw,finish,time:0}
+    draw(reduced.matches ? 1 : 0)
+  }
+  const wait = (ms,finish) => run(ms,()=>{},finish)
+  function tick(now) {
+    const dt = Math.min(50,now-previous)
+    previous = now
+    frame = requestAnimationFrame(tick)
+    if (job) {
+      const task = job
+      task.time += dt
+      const t = Math.min(1,task.time/task.ms)
+      if (!reduced.matches) task.draw(t)
+      if (t===1) {
+        job = null
+        task.finish()
+      }
+    } else if (!action && (idle+=dt)>=5000) {
+      idle = 0
+      const next = remaining()[0]
+      if (next) bounce(next.el)
+    }
+  }
+  function remaining() {
+    return set.plugs.filter(p=>p.el.dataset.state==='mada')
+  }
+  function grab(tap=false) {
+    if (!press || action || job || data.phase!=='tsunagu') return
+    const plug = remaining().sort((a,b)=>distance(a.origin,press)-distance(b.origin,press))[0]
+    if (!plug || distance(plug.origin,press)>65) {
+      if (tap) remaining().forEach(p=>bounce(p.el))
+      return
+    }
+    plug.el.getAnimations().forEach(a=>a.cancel())
+    action = {plug,travel:0,tap:tap && !(press.y>610 && (press.x<70 || press.x>305)),at:performance.now()}
+    sound('tap')
+    plug.move(press)
+  }
+  function connect(p) {
+    action = null
+    p.move(p.target)
+    p.el.dataset.state = 'sasatta'
+    data.count = ++count
+    sound('click')
+    const length = p.line.getTotalLength()
+    run(160,t=>{
+      const q = p.line.getPointAtLength(length*t)
+      p.light.style.display = reduced.matches ? 'none' : ''
+      p.light.setAttribute('cx',q.x)
+      p.light.setAttribute('cy',q.y)
+    },()=>{
+      p.light.style.display = 'none'
+      p.machine.innerHTML = art(p.machine.dataset.id+'_a')
+      p.machine.dataset.state = 'ugoku'
+      sound('motor',count)
+      if (count===6) {
+        data.phase = 'owari'
+        wait(600,()=>done(game))
+      } else if (count===3) {
+        sound('right')
+        animate(set.layer,[0,-16,0,-9,0].map(y=>({transform:'translateY('+y+'px)'})),900)
+        wait(900,change)
+      } else grab()
+    })
+  }
+  function change() {
+    data.phase = 'kawaru'
+    const old = set
+    set = setup(game,1)
+    run(500,t=>{
+      old.layer.style.left = -375*t+'px'
+      set.layer.style.left = 375*(1-t)+'px'
+    },()=>{
+      old.layer.remove()
+      data.phase = 'tsunagu'
+      grab()
+    })
+  }
+  function advance(p) {
+    const step = Math.min(40,distance(press,p))
+    Object.assign(press,p)
+    if (!step) return
+    idle = 0
+    if (!action) return grab()
+    action.travel += step
+    const plug = action.plug
+    plug.move(p)
+    if (distance(p,plug.target)<=70) connect(plug)
+  }
+  function release(cancelled=false) {
+    if (!press) return
+    const from = press
+    press = null
+    if (scene.hasPointerCapture(from.id)) scene.releasePointerCapture(from.id)
+    if (!action) return
+    const {plug,tap,travel,at} = action
+    const fly = !cancelled && tap && travel<12 && performance.now()-at<500
+    const to = fly ? plug.target : plug.origin
+    if (!fly && !cancelled) sound('spring')
+    run(fly?400:230,t=>plug.move({
+      x:from.x+(to.x-from.x)*t,
+      y:from.y+(to.y-from.y)*t-4*t*(1-t)*(fly?42:12)
+    }),()=>fly ? connect(plug) : grab())
+  }
+  function point(e) {
+    const rect = scene.getBoundingClientRect()
+    return {x:(e.clientX-rect.left)/k,y:(e.clientY-rect.top)/k}
+  }
+
+  drag = {cancel:()=>release(true), stop:()=>cancelAnimationFrame(frame)}
+  frame = requestAnimationFrame(tick)
+  scene.onpointerdown = e => {
+    if (press || e.button!==0 || player!==e.pointerId) return
+    press = {id:e.pointerId,...point(e)}
+    scene.setPointerCapture(e.pointerId)
+    idle = 0
+    grab(true)
+  }
+  scene.onpointermove = e => {
+    if (press?.id!==e.pointerId) return
+    if (e.pointerType==='mouse' && !(e.buttons&1)) return release(true)
+    advance(point(e))
+  }
+  scene.onpointerup = e => {
+    if (press?.id!==e.pointerId) return
+    advance(point(e))
+    release()
+  }
+  scene.onpointercancel = scene.onlostpointercapture = e => {
+    if (press?.id===e.pointerId) release(true)
+  }
+}
+window.onblur = () => {
+  drag?.cancel()
+  touches.clear()
+  pressed.clear()
+  silence()
+  stopGuide()
+}
+window.onpagehide = home
+document.onvisibilitychange = () => { if (document.hidden) home() }
+window.onresize = () => {
+  if (width !== innerWidth) {
+    if (state.state !== 'home') start()
+    else home()
+  }
+}
+// 手のひらが先に触れていても遊べるよう、操作役は「動いている指」にする。止まっている指からは、後から来た指へ交代する。
+// 動かしている最中は、別の指が触れても交代しない
+const touches = new Map()
+let player
+const resting = t => !t || performance.now()-t.moved >= 300
+addEventListener('pointerdown',e => {
+  if (e.button !== 0 || !e.isTrusted || e.target.closest?.('#home,#mute,#menu')) return
+  touches.set(e.pointerId,{x:e.clientX,y:e.clientY,moved:-Infinity})
+  if (!resting(touches.get(player))) return
+  if (touches.has(player) && player !== e.pointerId) drag?.cancel()
+  player = e.pointerId
+},true)
+addEventListener('pointermove',e => {
+  const t = touches.get(e.pointerId), mine = player === e.pointerId
+  // 手のひらは少しずれるので、交代には大きめの動きを求める
+  if (!t || Math.hypot(e.clientX-t.x,e.clientY-t.y) < (mine ? 8 : 24)) return
+  const {x,y} = t
+  Object.assign(t,{x:e.clientX,y:e.clientY,moved:performance.now()})
+  if (mine || state.state !== 'play' || !resting(touches.get(player))) return
+  drag?.cancel()
+  player = e.pointerId
+  e.target.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:e.pointerId,pointerType:e.pointerType,clientX:x,clientY:y,buttons:1}))
+},true)
+for (const type of ['pointerup','pointercancel']) addEventListener(type,e => touches.delete(e.pointerId),true)
+// 小さい子の押し方（指がずれる・少し外を押す・手のひらが触れている）でも効くよう、click に頼らず指を離した時に反応する。
+// 最初の画面はどこを押しても始まる
+const pressed = new Map()
+document.addEventListener('pointerdown',e => {
+  if (e.button !== 0) return
+  const button = e.target.closest?.('button,a')
+  if (button || state.state === 'home') pressed.set(e.pointerId,{button:button || document.querySelector('#start'),at:performance.now()})
+},true)
+document.addEventListener('pointerup',e => {
+  const {button,at} = pressed.get(e.pointerId) || {}
+  pressed.delete(e.pointerId)
+  // 戻る・消音は、短く押してその上で離した時だけ（手のひらが乗っていただけでは効かせない）
+  if (/^(home|mute|menu)$/.test(button?.id) && (performance.now()-at > 700 || !button.contains(document.elementFromPoint(e.clientX,e.clientY)))) return
+  // 押している間に画面が変わっていたら何もしない
+  if (button?.isConnected) {
+    handled = {button,at:performance.now()}
+    button.click()
+  }
+},true)
+document.addEventListener('pointercancel',e => pressed.delete(e.pointerId),true)
+// 上で反応した直後に届く click を二重に効かせない（画面が替わった時は、同じ場所に出た別のボタンにも）
+let handled
+document.addEventListener('click',e => {
+  if (e.isTrusted && handled && (!handled.button.isConnected || handled.button.contains(e.target)) && performance.now()-handled.at < 400) { e.stopPropagation(); e.preventDefault() }
+},true)
+home()
+</script>
+<script>
+new MutationObserver(() => {
+  const again = document.querySelector('#again')
+  if (!again || document.querySelector('#next')) return
+  const r = again.getBoundingClientRect(), m = again.offsetParent.getBoundingClientRect(), w = (r.width-10)/2
+  if (getComputedStyle(again).position === 'static') { // 縦に並べて置いている遊び。抜けた分の場所を残し、上の絵が動かないようにする
+    const space = document.createElement('div')
+    space.style.cssText = 'width:'+r.width+'px;height:'+r.height+'px'
+    again.before(space)
+  }
+  const place = (el,x) => Object.assign(el.style,{position:'absolute',left:x+'px',top:r.top-m.top+'px',width:w+'px',height:r.height+'px',bottom:'auto',right:'auto',translate:'none',transform:'none',margin:0,zIndex:5})
+  const next = document.querySelector('#menu').cloneNode(), to = next.dataset.next
+  next.id = 'next'
+  next.style.animation = getComputedStyle(again).animation // 遅れて出る遊びでは、そろえて出す
+  place(again,r.left-m.left)
+  next.href = '../'+to+'/'
+  next.ariaLabel = 'つぎのあそび'
+  next.innerHTML = '<img src="../'+to+'.jpg" alt="" draggable="false"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="19" fill="#ffcc45" stroke="#fff" stroke-width="4"/><path d="M13 22h17m-7-8 8 8-8 8" fill="none" stroke="#293953" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+  place(next,r.left-m.left+w+10)
+  again.after(next)
+}).observe(document.querySelector('main'),{childList:true,subtree:true})
+</script>
+<script src="../toukei.js"></script>
+<script src="../koe.js"></script>
+<script src="../sugu.js"></script>
+</body>
+</html>

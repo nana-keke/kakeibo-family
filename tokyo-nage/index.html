@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>東京投げ</title>
-<meta name="claude:search" content="A 3D game prototype: press and hold a building in a model of Shibuya, Tokyo to uproot it, then flick to throw it and knock down its neighbours. City destruction, physics toy, works by touch and mouse.">
+<meta name="claude:search" content="A 3D game prototype: press and hold a building in a model of central Tokyo, from Shibuya to Tokyo Skytree, to uproot it, then flick to throw it and knock down its neighbours. City destruction, physics toy, works by touch and mouse.">
 <meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <style>
@@ -45,7 +45,10 @@ dialog button.plain { min-height: 44px; margin-top: 4px; background: none; font-
 [hidden] { display: none !important; }
 #ranking { position: fixed; right: calc(12px + env(safe-area-inset-right)); top: calc(70px + env(safe-area-inset-top)); min-height: 48px; padding: 0 20px; border: 0; border-radius: 24px; background: #fff; box-shadow: 0 2px 10px #0004; cursor: pointer; }
 #sound { position: fixed; right: calc(12px + env(safe-area-inset-right)); bottom: calc(52px + env(safe-area-inset-bottom)); min-width: 48px; min-height: 48px; padding: 0 16px; border: 0; border-radius: 24px; background: #fff; box-shadow: 0 2px 10px #0004; cursor: pointer; }
-#sound:focus-visible, #ranking:focus-visible, dialog input:focus-visible { outline: 3px solid #d7263d; outline-offset: 2px; }
+#travel { position: fixed; right: calc(12px + env(safe-area-inset-right)); bottom: calc(110px + env(safe-area-inset-bottom)); min-height: 48px; padding: 0 20px; border: 0; border-radius: 24px; background: #fff; box-shadow: 0 2px 10px #0004; cursor: pointer; }
+#places { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+dialog #places button { margin: 0; min-height: 48px; border-radius: 12px; }
+#travel:focus-visible, #sound:focus-visible, #ranking:focus-visible, dialog input:focus-visible { outline: 3px solid #d7263d; outline-offset: 2px; }
 dialog button:focus-visible { outline: 3px solid #17202a; outline-offset: 2px; }
 #reset { position: fixed; right: calc(12px + env(safe-area-inset-right)); top: calc(12px + env(safe-area-inset-top)); min-height: 48px; padding: 0 20px; border: 0; border-radius: 24px; background: #fff; box-shadow: 0 2px 10px #0004; cursor: pointer; }
 #reset:focus-visible { outline: 3px solid #d7263d; outline-offset: 2px; }
@@ -59,8 +62,9 @@ dialog button:focus-visible { outline: 3px solid #17202a; outline-offset: 2px; }
 <p id="message">街を読み込み中…</p>
 <button id="reset" type="button">街を戻す</button>
 <button id="ranking" type="button">ランキング</button>
+<button id="travel" type="button">場所</button>
 <button id="sound" type="button">音を消す</button>
-<p id="credit">「3D都市モデル（Project PLATEAU）渋谷区（2025年度）」（国土交通省）を加工して作成</p>
+<p id="credit">「3D都市モデル（Project PLATEAU）東京都13区（2025年度）」（国土交通省）を加工して作成</p>
 <div id="hud"><div id="time"></div><div id="score"></div><div id="power" role="progressbar" aria-label="巨大化ゲージ" aria-valuemin="0" aria-valuemax="100"><i></i></div><div id="throw"></div></div>
 <p id="banner" hidden>次は巨大化！</p>
 <div id="fps" hidden></div>
@@ -68,8 +72,8 @@ dialog button:focus-visible { outline: 3px solid #17202a; outline-offset: 2px; }
 <dialog id="result"><p>終了</p><p class="big" id="total"></p><p id="fallen"></p><p id="best"></p>
 <form id="entry"><label for="name">ランキングに載せる名前</label><input id="name" maxlength="10" autocomplete="nickname" required><button>載せる</button></form>
 <p class="note" id="sent" role="status"></p><ol id="ranks"></ol><button id="rename" class="plain" type="button">名前を変える</button><button id="next" class="main" type="button">もう一度</button><button id="look" type="button">街を見る</button></dialog>
+<dialog id="map"><p>どこへ行く？</p><div id="places"></div><button id="stay" type="button">閉じる</button></dialog>
 <dialog id="table"><p>ランキング</p><p class="note" id="table-note" role="status"></p><ol id="table-ranks"></ol><button id="close" type="button">閉じる</button></dialog>
-<script src="city.js?v=4"></script><!-- raise the number whenever city.js changes: browsers keep the old one -->
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script type="module">
@@ -78,8 +82,9 @@ import * as THREE from 'three';
 // ===== LOGIC START (no screen code in here: test.js runs this part in Node)
 // Metres and seconds. x = east, y = up, z = south.
 const GRAVITY = 45;   // stronger than real, or things this big look like slow motion
-const HOLD = 85;      // how high a grabbed building hovers, above the lowest ground
+const HOLD = 75;      // how high a grabbed building hovers, above the ground
 const CELL = 4;       // size of one square of the "what stands here" map
+const TILE = 256, PER = TILE / CELL; // the city comes in square tiles, loaded as the player gets near
 const TOUGH = 8;      // damage a building takes before it falls
 const ROUND = 180;    // seconds to play, from the first building pulled out
 // What some buildings do when thrown. hammer: a shock wave where it lands. dozer: slides on, upright. roller: tumbles on
@@ -94,9 +99,51 @@ const giant = (b) => Math.max(2, Math.min(4, 120 / Math.max(b.h, b.wide))); // t
 const TONS = .3;      // a building weighs about this much per cubic metre of its outline
 
 function landAt(l, x, z) {  // height of the ground
-  const i = Math.max(0, Math.min(l.n - 1.001, (x + l.far) / l.step)), k = Math.max(0, Math.min(l.n - 1.001, (z + l.far) / l.step));
-  const a = Math.floor(i), b = Math.floor(k), u = i - a, v = k - b, j = b * l.n + a;
-  return ((l.h[j] * (1 - u) + l.h[j + 1] * u) * (1 - v) + (l.h[j + l.n] * (1 - u) + l.h[j + l.n + 1] * u) * v) / 10;
+  const i = Math.max(0, Math.min(l.nx - 1.001, (x - l.x0) / l.step)), k = Math.max(0, Math.min(l.nz - 1.001, (z - l.z0) / l.step));
+  const a = Math.floor(i), b = Math.floor(k), u = i - a, v = k - b, j = b * l.nx + a;
+  return ((l.h[j] * (1 - u) + l.h[j + 1] * u) * (1 - v) + (l.h[j + l.nx] * (1 - u) + l.h[j + l.nx + 1] * u) * v) / 10;
+}
+
+// ----- the files made by make_tokyo
+function unpack(buffer) {  // a length, a JSON head, then streams of 16-bit numbers
+  const size = new DataView(buffer).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, size)));
+  let at = 4 + size;
+  return { head, parts: head.n.map((n) => { const a = new Int16Array(buffer, at, n); at += n * 2; return a; }) };
+}
+function readWorld(buffer) {
+  const { head, parts: [h, tiles, far] } = unpack(buffer), { land } = head;
+  for (let j = 0; j < h.length; j++) if (j % land.nx) h[j] += h[j - 1];
+  const exists = new Set();
+  for (let j = 0; j < tiles.length; j += 2) exists.add(tileKey(tiles[j], tiles[j + 1]));
+  return { land: { ...land, h }, exists, far };
+}
+const tileKey = (i, k) => (k + 64) * 128 + i + 64;
+function readTile(buffer, i, k) {
+  const { head, parts: [B, V, T, ground] } = unpack(buffer), names = new Map(head.names), x0 = (i + .5) * TILE, z0 = (k + .5) * TILE, all = [];
+  for (let j = 0, v = 0, t = 0; j < B.length; j += 9) {
+    const [x, z, y, h, kind, nv, nt, wall, roof] = B.subarray(j, j + 9);
+    all.push({ n: names.get(j / 9) || '', x: x0 + x / 10, z: z0 + z / 10, y: y / 10, h: h / 10, kind, v: V.subarray(v, v + nv), t: new Uint16Array(T.buffer, T.byteOffset + t * 2, nt), wall: wall & 65535, roof: roof & 65535 });
+    v += nv; t += nt;
+  }
+  return { key: tileKey(i, k), i, k, x: x0, z: z0, b: all, ground };
+}
+// kind 0: an outline and its flat roof. 1: a true shape. 2: a bridge, also true, but open underneath
+function eachRoof(s, f) {  // the triangles seen from above, in metres around the building's middle. f(ax, ay, az, bx, by, bz, cx, cy, cz)
+  const { v, t } = s, p = (j) => s.kind ? [v[j * 3] / 10, v[j * 3 + 1] / 10, v[j * 3 + 2] / 10] : [v[j * 2] / 10, s.h, v[j * 2 + 1] / 10];
+  for (let j = 0; j < t.length; j += 3) {
+    const a = p(t[j]), b = p(t[j + 1]), c = p(t[j + 2]);
+    const nx = (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), ny = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]), nz = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    if (Math.abs(ny) > .3 * Math.hypot(nx, ny, nz)) f(...a, ...b, ...c);
+  }
+}
+function heightIn(x, z, ax, ay, az, bx, by, bz, cx, cy, cz) {  // of the triangle above a point, or NaN beside it
+  const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz), u = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d, v = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d;
+  return u > -1e-6 && v > -1e-6 && u + v < 1 + 1e-6 ? u * ay + v * by + (1 - u - v) * cy : NaN;
+}
+function outline(s) {
+  const o = s.kind ? 3 : 2, v = s.v; let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let j = 0; j < v.length; j += o) { x0 = Math.min(x0, v[j]); x1 = Math.max(x1, v[j]); z0 = Math.min(z0, v[j + o - 1]); z1 = Math.max(z1, v[j + o - 1]); }
+  return { x0: x0 / 10, x1: x1 / 10, z0: z0 / 10, z1: z1 / 10 };
 }
 
 // Chance comes from here, not from Math.random, so that a replay can roll the same numbers again
@@ -108,31 +155,56 @@ function dice() {
   return ((t ^ t >>> 14) >>> 0) / 2 ** 32;
 }
 
-function newGame(city) {
-  const n = Math.ceil((city.half * 2 + 160) / CELL);
-  const g = { land: city.land, n, off: n * CELL / 2, who: new Int16Array(n * n).fill(-1), top: new Float32Array(n * n), pile: new Float32Array(n * n),
-    dirty: true, buildings: [], chunks: [], active: [], moved: [], events: [], waves: [], held: null, tx: 0, tz: 0,
-    started: false, left: ROUND, over: false, score: 0, power: 0, throws: [], tick: 0, log: [] }; // log: what the hand did, for the replay
-  for (const c of city.b) {
-    const h = c.h / 10, s = c.s / 10, b = { i: g.buildings.length, name: c.n || (c.u ? '高架・歩道橋' : ''), skill: SKILLS[c.n], x: c.x / 10, z: c.z / 10, gy: c.y / 10, h, chunks: [], cols: [], vol: 0, wide: s, mapped: false };
-    for (let k = 0; k < c.k.length; k += 3) {
-      const x = c.k[k] / 10, z = c.k[k + 1] / 10, top = c.k[k + 2] / 10, under = c.u ? c.u[k / 3] / 10 : 0, tall = top - under, layers = Math.max(1, Math.round(tall / s));
-      b.cols.push({ x, z, top, under });
-      b.wide = Math.max(b.wide, 2 * Math.abs(x) + s, 2 * Math.abs(z) + s);
-      for (let l = 0; l < layers; l++) {
-        const q = { i: g.chunks.length, b, lx: x, ly: under + (l + .5) * tall / layers, lz: z, w: s, h: tall / layers, vol: s * s * tall / layers, loose: false, last: null };
-        g.chunks.push(q); b.chunks.push(q); b.vol += q.vol;
-      }
-    }
-    b.count = b.chunks.length;
+function newGame(world) {  // empty: the tiles come one by one
+  return { world, land: world.land, pages: new Map(), over: new Map(), tiles: [], here: new Set(),
+    dirty: false, buildings: [], awake: [], active: [], moved: [], events: [], waves: [], held: null, tx: 0, tz: 0,
+    started: false, left: ROUND, ended: false, score: 0, power: 0, throws: [], tick: 0, log: [] }; // log: what the hand did, for the replay
+}
+function addTile(g, tile) {
+  if (g.here.has(tile.key)) return;
+  g.log?.push([g.tick, 'tile', tile]);
+  g.here.add(tile.key); g.tiles.push(tile);
+  for (const s of tile.b) {
+    s.plot ||= plotOf(s);
+    const b = { i: g.buildings.length, s, tile, name: s.n || (s.kind === 2 ? '高架・歩道橋' : ''), skill: SKILLS[s.n], x: s.x, z: s.z, gy: s.y, h: s.h, chunks: null, damage: 0, mapped: true };
     home(b); g.buildings.push(b);
+    for (let j = 0; j < s.plot.length; j += 2) {
+      const k = s.plot[j], top = Math.fround(s.y + s.plot[j + 1]), p = pageAt(g, k, true), c = k & 4095;
+      if (p.who[c] >= 0 || g.over.has(k)) { let o = g.over.get(k); if (!o) g.over.set(k, o = [p.who[c], p.top[c]]); o.push(b.i, top); }
+      if (top > p.top[c]) { p.top[c] = top; p.who[c] = b.i; }
+    }
   }
-  g.plots = city.plots ||= plotsOf(g);
-  return g;
+}
+// Most buildings are never touched. One is cut into columns, and those into the pieces that fly, when something first reaches it
+function rouse(g, b) {
+  if (b.chunks) return;
+  const { s } = b, roofs = [], o = outline(s);
+  let area = 0;
+  eachRoof(s, (...t) => { roofs.push(t); if (s.kind !== 2) area += Math.abs((t[3] - t[0]) * (t[8] - t[2]) - (t[6] - t[0]) * (t[5] - t[2])) / 2; });
+  if (!area) area = (o.x1 - o.x0) * (o.z1 - o.z0) * .5;
+  const vol = area * b.h, w = Math.max(3, Math.cbrt(vol / Math.min(700, Math.max(16, vol / 250)))), nx = Math.max(1, Math.round((o.x1 - o.x0) / w)), nz = Math.max(1, Math.round((o.z1 - o.z0) / w));
+  Object.assign(b, { chunks: [], cols: [], vol: 0, wide: w });
+  for (let i = 0; i < nx; i++) for (let k = 0; k < nz; k++) {
+    const x = o.x0 + (i + .5) * (o.x1 - o.x0) / nx, z = o.z0 + (k + .5) * (o.z1 - o.z0) / nz;
+    let top = 0, low = Infinity;
+    for (const t of roofs) { const y = heightIn(x, z, ...t); if (y === y) { top = Math.max(top, y); low = Math.min(low, y); } }
+    if (top > 1.5) b.cols.push({ x, z, top: Math.min(b.h, top), under: s.kind === 2 ? Math.max(0, Math.min(low, top - 1.5)) : 0 });
+  }
+  if (!b.cols.length) b.cols.push({ x: 0, z: 0, top: b.h, under: 0 });
+  for (const { x, z, top, under } of b.cols) {
+    const tall = top - under, layers = Math.max(1, Math.round(tall / w));
+    b.wide = Math.max(b.wide, 2 * Math.abs(x) + w, 2 * Math.abs(z) + w);
+    for (let l = 0; l < layers; l++) {
+      const q = { n: b.chunks.length, b, lx: x, ly: under + (l + .5) * tall / layers, lz: z, w, h: tall / layers, vol: w * w * tall / layers, loose: false, last: null };
+      b.chunks.push(q); b.vol += q.vol;
+    }
+  }
+  b.count = b.chunks.length;
+  g.awake.push(b);
 }
 
 function home(b) {  // standing where it was built
-  Object.assign(b, { state: 'stand', broken: b.chunks.some((q) => q.loose), damage: b.damage || 0, t: 0, px: b.x, py: b.gy, pz: b.z, lx: 0, ly: 0, lz: 0, ax: 1, az: 0, ang: 0, spin: 0, vx: 0, vy: 0, vz: 0, size: 1 });
+  Object.assign(b, { state: 'stand', broken: !!b.chunks?.some((q) => q.loose), damage: b.damage || 0, t: 0, px: b.x, py: b.gy, pz: b.z, lx: 0, ly: 0, lz: 0, ax: 1, az: 0, ang: 0, spin: 0, vx: 0, vy: 0, vz: 0, size: 1 });
 }
 
 // Where a point of the building is now: turned by ang around the level axis (ax, 0, az) through the pivot p
@@ -152,45 +224,55 @@ function velocity(b, p, out) {  // of the point p of a moving, turning building
   return out;
 }
 
+// The map of what stands where, and how high the rubble lies: one page of 64 x 64 squares per tile
 const cellAt = (g, x, z) => {
-  const i = Math.floor((x + g.off) / CELL), k = Math.floor((z + g.off) / CELL);
-  return i < 0 || k < 0 || i >= g.n || k >= g.n ? -1 : k * g.n + i;
+  const i = Math.floor(x / CELL) + 64 * PER, k = Math.floor(z / CELL) + 64 * PER;
+  return (Math.floor(k / PER) * 128 + Math.floor(i / PER)) * 4096 + (k & 63) * PER + (i & 63);
 };
-const cellsUnder = (g, x, z, w, f) => {
-  for (let i = Math.floor((x - w / 2 + g.off) / CELL + .5); i < (x + w / 2 + g.off) / CELL - .5 + 1e-6; i++)
-    for (let k = Math.floor((z - w / 2 + g.off) / CELL + .5); k < (z + w / 2 + g.off) / CELL - .5 + 1e-6; k++)
-      if (i >= 0 && k >= 0 && i < g.n && k < g.n) f(k * g.n + i);
-};
-// The squares each building stands on never change, so they are worked out once per city
-function plotsOf(g) {
-  const p = { cells: [], tops: [], over: [] }; // over: the buildings above each square, lowest number first
-  for (const b of g.buildings) {
-    const best = new Map();
-    for (const c of b.cols) cellsUnder(g, b.x + c.x, b.z + c.z, b.wide > CELL ? Math.max(CELL, b.chunks[0].w) : CELL, (k) => best.set(k, Math.max(best.get(k) || 0, b.gy + c.top)));
-    p.cells.push([...best.keys()]); p.tops.push([...best.values()]);
-    for (const [k, top] of best) (p.over[k] ||= []).push(b, top);
-  }
-  for (const o of p.over) if (o) for (let i = 0; i < o.length; i += 2) o[i] = o[i].i;
+function pageAt(g, k, make) {
+  const n = Math.floor(k / 4096);
+  let p = g.pages.get(n);
+  if (!p && make) g.pages.set(n, p = { who: new Int32Array(4096).fill(-1), top: new Float32Array(4096), pile: null });
   return p;
 }
+const pileAt = (g, k) => pageAt(g, k)?.pile?.[k & 4095] || 0;
+const heap = (g, k, add) => { const p = pageAt(g, k, true); (p.pile ||= new Float32Array(4096))[k & 4095] += add; };
+const cellsUnder = (g, x, z, w, f) => {
+  for (let i = Math.floor((x - w / 2) / CELL + .5); i < (x + w / 2) / CELL - .5 + 1e-6; i++)
+    for (let k = Math.floor((z - w / 2) / CELL + .5); k < (z + w / 2) / CELL - .5 + 1e-6; k++) f(cellAt(g, (i + .5) * CELL, (k + .5) * CELL));
+};
+const known = (g, x, z) => g.here.has(tileKey(Math.floor(x / TILE), Math.floor(z / TILE))); // false: over the edge of what is loaded
+function plotOf(s) {  // [square, height, ...] that a building covers
+  const best = new Map(), put = (x, z, y) => { const k = cellAt(null, s.x + x, s.z + z); if (y > (best.get(k) || 0)) best.set(k, y); };
+  eachRoof(s, (...t) => {
+    const x0 = Math.min(t[0], t[3], t[6]) + s.x, x1 = Math.max(t[0], t[3], t[6]) + s.x, z0 = Math.min(t[2], t[5], t[8]) + s.z, z1 = Math.max(t[2], t[5], t[8]) + s.z;
+    for (let i = Math.ceil(x0 / CELL - .5); i <= x1 / CELL - .5; i++) for (let k = Math.ceil(z0 / CELL - .5); k <= z1 / CELL - .5; k++) {
+      const x = (i + .5) * CELL - s.x, z = (k + .5) * CELL - s.z, y = heightIn(x, z, ...t);
+      if (y === y) put(x, z, y);
+    }
+  });
+  if (!best.size) put(0, 0, s.h);
+  return [...best].flat();
+}
 function mapStanding(g) {  // only the squares of buildings that came or went
-  for (const b of g.buildings) {
-    const on = b.state === 'stand' || b.state === 'pull';
+  for (const b of g.awake) {
+    const on = b.state === 'stand' || b.state === 'pull', { plot } = b.s;
     if (on === b.mapped) continue;
     b.mapped = on;
-    for (const k of g.plots.cells[b.i]) {
+    for (let j = 0; j < plot.length; j += 2) {
+      const k = plot[j], p = pageAt(g, k), o = g.over.get(k);
       let top = 0, who = -1;
-      const o = g.plots.over[k];
-      for (let i = 0; i < o.length; i += 2) if (o[i + 1] > top && g.buildings[o[i]].mapped) { top = Math.fround(o[i + 1]); who = o[i]; }
-      g.top[k] = top; g.who[k] = who;
+      if (o) { for (let i = 0; i < o.length; i += 2) if (o[i + 1] > top && g.buildings[o[i]]?.mapped) { top = o[i + 1]; who = o[i]; } }
+      else if (on) { top = b.s.y + plot[j + 1]; who = b.i; }
+      p.top[k & 4095] = top; p.who[k & 4095] = who;
     }
   }
   g.dirty = false;
 }
 function standingAt(g, x, y, z) {
-  const k = cellAt(g, x, z);
-  if (k < 0 || y >= g.top[k]) return null;
-  const b = g.buildings[g.who[k]];
+  const k = cellAt(g, x, z), p = pageAt(g, k);
+  if (!p || y >= p.top[k & 4095]) return null;
+  const b = g.buildings[p.who[k & 4095]];
   return b && (b.state === 'stand' || b.state === 'pull') ? b : null; // none on bare land below height 0; the map is made anew only once a tick
 }
 
@@ -199,6 +281,7 @@ const pullTime = (b) => .3 + Math.min(1.4, Math.cbrt(b.vol) / 75);
 function grab(g, b) {
   if (g.held || g.left <= 0 || b.state !== 'stand') return false;
   g.log?.push([g.tick, 'grab', b.i]);
+  rouse(g, b);
   g.held = b; b.state = 'pull'; b.t = 0; g.tx = b.x; g.tz = b.z;
   return true;
 }
@@ -219,7 +302,7 @@ function letGo(g, vx, vz) {  // vx, vz: speed of the hand
   Object.assign(b, { state: 'fly', px: b.x, py: b.y, pz: b.z, ly: b.h / 2, vy: thrown ? 8 : -40 });
   const v = thrown ? Math.min(fast, Math.max(90, speed)) / speed : 0;
   b.vx = vx * v; b.vz = vz * v;
-  if (thrown) { b.ax = vz / speed; b.az = -vx / speed; b.ang = -Math.abs(b.ang); b.spin = 90 / (b.h * b.size + 25); }
+  if (thrown) { b.ax = vz / speed; b.az = -vx / speed; b.ang = -Math.abs(b.ang); b.spin = 90 / (Math.max(b.h, b.wide / 2) * b.size + 25); } // a long bridge turns slowly, or its ends would fly for miles
   if (b.skill === 'dozer') b.ang = b.spin = 0;
   if (b.skill === 'spear' && thrown) { b.vx *= 1.2; b.vz *= 1.2; b.vy = -90; b.ang = Math.abs(b.ang); b.spin = 7; }
   if (b.skill === 'ball') { b.vx *= .55; b.vz *= .55; b.hops = 0; }
@@ -232,22 +315,26 @@ const bestOf = (g) => g.throws.reduce((a, b) => b.points > a.points ? b : a, { p
 // ----- replay: the city as it was just before a throw, and then the same ticks again
 function save(g) {
   const by = (o) => g.throws.indexOf(o.by);
-  return { seed, tick: g.tick, line: g.log.length, held: g.held.i, tx: g.tx, tz: g.tz, started: g.started, left: g.left, score: g.score, power: g.power, pile: g.pile.slice(),
+  return { seed, tick: g.tick, line: g.log.length, tiles: g.tiles.length, held: g.held.i, tx: g.tx, tz: g.tz, started: g.started, left: g.left, score: g.score, power: g.power,
+    piles: [...g.pages].filter(([, p]) => p.pile).map(([n, p]) => [n, p.pile.slice()]),
     throws: g.throws.map((t) => ({ ...t, weapon: t.weapon.i, shot: null })),
-    buildings: g.buildings.map((b) => ({ ...b, by: by(b), drawn: '', mapped: false })),
+    buildings: g.awake.map((b) => ({ ...b, by: by(b), drawn: '', mapped: true })),
     active: g.active.map((q) => ({ ...q, b: q.b.i, last: q.last?.i, slide: q.slide && { ...q.slide }, box: undefined })),
     waves: g.waves.map((w) => ({ ...w, from: w.from.i })) };
 }
-function replay(city, g, t) {  // a copy to play with: g itself stays as it is
-  const s = t.shot, f = newGame(city), all = f.buildings;
-  Object.assign(f, { tick: s.tick, tx: s.tx, tz: s.tz, started: s.started, left: s.left, score: s.score, power: s.power, pile: s.pile.slice(), log: null, script: g.log.slice(s.line) });
+function replay(g, t) {  // a copy to play with: g itself stays as it is
+  const s = t.shot, f = newGame(g.world), all = f.buildings;
+  f.log = null;
+  for (const tile of g.tiles.slice(0, s.tiles)) addTile(f, tile);
+  Object.assign(f, { dirty: true, tick: s.tick, tx: s.tx, tz: s.tz, started: s.started, left: s.left, score: s.score, power: s.power, script: g.log.slice(s.line) });
+  for (const [n, pile] of s.piles) { const k = n * 4096; pageAt(f, k, true).pile = pile.slice(); }
   f.throws = s.throws.map((o) => ({ ...o, weapon: all[o.weapon] }));
-  s.buildings.forEach((o, i) => { const { chunks, cols } = all[i]; Object.assign(all[i], o, { chunks, cols, by: f.throws[o.by] }); });
+  for (const o of s.buildings) { const b = all[o.i]; rouse(f, b); const { chunks, cols } = b; Object.assign(b, o, { chunks, cols, by: f.throws[o.by] }); }
   f.held = all[s.held];
   // pieces that lay still by then have not moved since
-  g.chunks.forEach((q, i) => { if (q.loose && q.born <= s.tick) Object.assign(f.chunks[i], q, { b: f.chunks[i].b, last: null, slide: null, box: undefined }); });
-  f.active = s.active.map((o) => Object.assign(f.chunks[o.i], o, { b: all[o.b], last: all[o.last] }));
-  for (const b of all) if (b.state === 'tip' || b.state === 'fly') for (const q of b.chunks) if (!q.loose) q.stump = q.ly < b.cut;
+  for (const b of f.awake) g.buildings[b.i].chunks.forEach((q, n) => { if (q.loose && q.born <= s.tick) Object.assign(b.chunks[n], q, { b, last: null, slide: null, box: undefined }); });
+  f.active = s.active.map((o) => Object.assign(all[o.b].chunks[o.n], o, { b: all[o.b], last: all[o.last] }));
+  for (const b of f.awake) if (b.state === 'tip' || b.state === 'fly') for (const q of b.chunks) if (!q.loose) q.stump = q.ly < b.cut;
   f.waves = s.waves.map((w) => ({ ...w, from: all[w.from] }));
   seed = s.seed;
   return f;
@@ -255,7 +342,7 @@ function replay(city, g, t) {  // a copy to play with: g itself stays as it is
 function again(f, dt) {  // one tick of the replay, with what the hand did then
   for (; f.script.length && f.script[0][0] <= f.tick; f.script.shift()) {
     const [, what, a, b] = f.script[0];
-    if (what === 'grab') grab(f, f.buildings[a]); else if (what === 'go') letGo(f, a, b); else if (what === 'cancel') cancel(f); else { f.tx = a; f.tz = b; }
+    if (what === 'grab') grab(f, f.buildings[a]); else if (what === 'go') letGo(f, a, b); else if (what === 'cancel') cancel(f); else if (what === 'tile') addTile(f, a); else { f.tx = a; f.tz = b; }
   }
   step(f, dt);
 }
@@ -324,6 +411,7 @@ function chip(g, b, at, r, vx, vy, vz) {
 }
 function fell(g, b, a, vx, vz, power, y = 0) {  // slim ones tip over, wide ones crumble. y: where it was hit
   const v = Math.hypot(vx, vz) || 1, ex = vx / v, ez = vz / v;
+  rouse(g, b);
   if (g.held === b) { g.held = null; home(b); }
   count(g, b, a);
   // hit high up, it snaps there; then only the width of the part above matters, not that of a broad base
@@ -343,6 +431,7 @@ function fell(g, b, a, vx, vz, power, y = 0) {  // slim ones tip over, wide ones
 }
 // a (moving) runs into b (standing). True if b gives way
 function crash(g, a, b, at, vx, vy, vz) {
+  rouse(g, b);
   const speed = Math.hypot(vx, vy, vz), power = a.vol * speed / b.vol;
   const px = at.x, py = at.y, pz = at.z;
   b.damage += power; b.by = a.by;
@@ -358,7 +447,7 @@ const goesOn = (b) => b.by.weapon === b && ['dozer', 'roller', 'spear', 'ball'].
 const rests = (b) => b.size * (b.skill !== 'dozer' ? Math.abs(Math.cos(b.ang)) * b.h / 2 + Math.abs(Math.sin(b.ang)) * b.wide / 2 : b.h / 2); // its middle, when it touches the ground
 function hop(g, b, low) {  // the ball lands, and jumps again
   b.py = low;
-  if (++b.hops >= HOPS || Math.max(Math.abs(b.px), Math.abs(b.pz)) > g.off) return shatter(g, b, .6, 0, 14, 0);
+  if (++b.hops >= HOPS || !known(g, b.px, b.pz)) return shatter(g, b, .6, 0, 14, 0);
   b.vy = 38;
   g.waves.push({ reach: HOP * Math.sqrt(b.size), x: b.px, y: landAt(g.land, b.px, b.pz), z: b.pz, r: 0, from: b });
   g.events.push({ type: 'hit', size: Math.cbrt(b.vol) }, { type: 'shake', size: Math.cbrt(b.vol) });
@@ -372,7 +461,7 @@ function push(g, b, dt) {  // along the ground, slowing down
   if (b.skill === 'spear') b.ang = Math.min(Math.PI / 2, b.ang + 7 * dt);
   b.py = landAt(g.land, b.px, b.pz) + rests(b);
   if (dice() < .5) g.events.push({ type: 'dust', x: b.px + rnd(b.wide / 2), y: here + 3, z: b.pz + rnd(b.wide / 2), r: 10 });
-  if (v < 30 || Math.max(Math.abs(b.px), Math.abs(b.pz)) > g.off) shatter(g, b, .8, 0, 8, 0);
+  if (v < 30 || !known(g, b.px, b.pz)) shatter(g, b, .8, 0, 8, 0);
 }
 function spread(g, w, dt) {  // the ring of a shock wave passes over the buildings
   const before = w.r;
@@ -380,6 +469,7 @@ function spread(g, w, dt) {  // the ring of a shock wave passes over the buildin
   for (const b of g.buildings) {
     const d = Math.hypot(b.x - w.x, b.z - w.z);
     if (b.state !== 'stand' || d < before || d >= w.r || d > w.reach) continue;
+    rouse(g, b);
     const power = Math.min(20, w.from.vol * 40 * (1 - d / w.reach) / b.vol);
     b.damage += power;
     if (b.damage >= TOUGH) fell(g, b, w.from, b.x - w.x, b.z - w.z, power);
@@ -389,7 +479,7 @@ function spread(g, w, dt) {  // the ring of a shock wave passes over the buildin
 
 // Rubble makes a heap, not a tower. A piece that lands where the side is too steep slides once, all the way down to a
 // place where it can stay. That place is filled at once, so that the next one finds another. It harms nothing on its way
-const heapAt = (g, x, z) => { const k = cellAt(g, x, z); return landAt(g.land, x, z) + (k < 0 ? 0 : g.pile[k]); };
+const heapAt = (g, x, z) => { const k = cellAt(g, x, z); return landAt(g.land, x, z) + pileAt(g, k); };
 function settle(g, q) {
   const far = Math.max(CELL, q.w), from = { x: q.x, y: q.y, z: q.z }, turn = dice() * Math.PI;
   let { x, z } = q, here = heapAt(g, x, z);
@@ -403,7 +493,7 @@ function settle(g, q) {
     x = nx; z = nz; here = low; // lower every time, so this ends
   }
   const add = q.h * .5 * Math.min(1, q.w * q.w / (CELL * CELL)), cell = cellAt(g, x, z);
-  if (q.w < CELL) { if (cell >= 0) g.pile[cell] += add; } else cellsUnder(g, x, z, q.w, (k) => { g.pile[k] += add; });
+  if (q.w < CELL) heap(g, cell, add); else cellsUnder(g, x, z, q.w, (k) => heap(g, k, add));
   const d = Math.hypot(x - q.x, z - q.z);
   if (d) q.slide = { from, x, y: here + q.h * .35, z, t: 0, len: .25 + d / 70 };
   return !d;
@@ -430,7 +520,7 @@ function step(g, dt) {
     } else {
       const k = 260 / (1 + Math.cbrt(held.vol) / 60), c = 2 * Math.sqrt(k);
       held.vx += ((g.tx - held.px) * k - held.vx * c) * dt; held.vz += ((g.tz - held.pz) * k - held.vz * c) * dt;
-      held.px += held.vx * dt; held.pz += held.vz * dt; held.py += (HOLD - held.py) * Math.min(1, dt * 9);
+      held.px += held.vx * dt; held.pz += held.vz * dt; held.py += (landAt(g.land, held.px, held.pz) + HOLD - held.py) * Math.min(1, dt * 9);
       const v = Math.hypot(held.vx, held.vz);
       if (v > 5) { held.ax = -held.vz / v; held.az = held.vx / v; }
       if (g.power >= 1) {
@@ -440,7 +530,7 @@ function step(g, dt) {
       held.ang += (Math.min(.4, v * .002) - held.ang) * Math.min(1, dt * 10); // the top lags behind
     }
   }
-  for (const b of g.buildings) {
+  for (const b of g.awake) {
     if (b.state === 'fly' || b.state === 'push') {
       if (b.state === 'push') push(g, b, dt);
       else {
@@ -501,10 +591,11 @@ function step(g, dt) {
       continue;
     }
     q.vy -= GRAVITY * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt; q.ang += q.spin * dt;
-    const cell = cellAt(g, q.x, q.z), floor = landAt(g.land, q.x, q.z) + (cell < 0 ? 0 : g.pile[cell]) + q.h * .35;
+    const cell = cellAt(g, q.x, q.z), floor = landAt(g.land, q.x, q.z) + pileAt(g, cell) + q.h * .35;
     const o = standingAt(g, q.x, q.y, q.z);
     if (o && o !== q.b && o !== q.last) {  // each piece hurts a building once
       q.last = o;
+      rouse(g, o);
       o.damage += .5 * q.vol * Math.hypot(q.vx, q.vy, q.vz) / o.vol;
       if (o.damage >= TOUGH) { fell(g, o, q.b, q.vx, q.vz, 5, q.y); }
       else { q.vx *= -.3; q.vz *= -.3; }
@@ -520,7 +611,7 @@ function step(g, dt) {
   }
   g.active.length = n;
   // what was already flying at the bell still counts
-  if (g.left === 0 && !n && !g.waves.length && !g.buildings.some((b) => ['fly', 'push', 'tip'].includes(b.state))) g.over = true;
+  if (g.left === 0 && !n && !g.waves.length && !g.awake.some((b) => ['fly', 'push', 'tip'].includes(b.state))) g.ended = true;
 }
 // ===== LOGIC END
 
@@ -529,16 +620,24 @@ document.body.prepend(canvas3d.domElement);
 canvas3d.shadowMap.enabled = true;
 canvas3d.shadowMap.type = THREE.PCFSoftShadowMap;
 canvas3d.shadowMap.autoUpdate = false; // redrawn only when something moved
-const SKY = 0xb7cfda, city = window.CITY, EDGE = city.half + 160; // things can be thrown this far out
-const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(42, 1, 5, 4000);
+const SKY = 0xb7cfda, FILES = 'tokyo/', VERSION = 1; // raise the number whenever the files in tokyo/ change: browsers keep the old ones
+async function fetchFile(name) {  // they are gzipped: a web server would send them as they are
+  const answer = await fetch(`${FILES}${name}.bin?v=${VERSION}`);
+  if (!answer.ok) throw new Error(`${name}: ${answer.status}`);
+  return new Response(answer.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+}
+const world = await fetchFile('world').then(readWorld).catch((e) => { document.getElementById('message').textContent = '街を読み込めませんでした。電波の良い所で開き直してください'; throw e; });
+const SEEN = 720, EDGE = 640; // tiles this near are drawn; the shadows reach a little less far
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(42, 1, 5, 7000);
 scene.background = new THREE.Color(SKY);
-scene.fog = new THREE.Fog(SKY, 700, 1900);
+scene.fog = new THREE.Fog(SKY, 900, 3600);
 scene.add(new THREE.HemisphereLight(0xdcebf5, 0x8a7a68, 1.7));
 const sun = new THREE.DirectionalLight(0xffe2b8, 3);
-sun.position.set(-330, 420, 260).multiplyScalar(EDGE / 420);
+const SUN = new THREE.Vector3(-330, 420, 260).multiplyScalar(EDGE / 420);
+scene.add(sun.target);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -EDGE, right: EDGE, top: EDGE, bottom: -EDGE, near: 10, far: 3.1 * EDGE });
+Object.assign(sun.shadow.camera, { left: -EDGE, right: EDGE, top: EDGE, bottom: -EDGE, near: 10, far: 3.4 * EDGE });
 sun.shadow.normalBias = 1.2;
 scene.add(sun);
 
@@ -555,25 +654,8 @@ const facade = new THREE.CanvasTexture(paint);
 facade.wrapS = facade.wrapT = THREE.RepeatWrapping;
 facade.colorSpace = THREE.SRGBColorSpace;
 facade.anisotropy = 4;
-const TILE = 12, material = new THREE.MeshLambertMaterial({ map: facade, vertexColors: true });
+const PANE = 12, material = new THREE.MeshLambertMaterial({ map: facade, vertexColors: true });
 
-// Flat rings with holes -> triangles facing the way the ring turns
-function triangles(rings, emit) {
-  const all = rings.flat(), n = new THREE.Vector3(), o = rings[0];
-  o.forEach((a, i) => { const b = o[(i + 1) % o.length]; n.x += (a.y - b.y) * (a.z + b.z); n.y += (a.z - b.z) * (a.x + b.x); n.z += (a.x - b.x) * (a.y + b.y); });
-  if (n.lengthSq() < 1e-6) return;
-  n.normalize();
-  const x = Math.abs(n.x), y = Math.abs(n.y), z = Math.abs(n.z);
-  const flat = (p) => y >= x && y >= z ? new THREE.Vector2(p.z, p.x) : x >= z ? new THREE.Vector2(p.y, p.z) : new THREE.Vector2(p.x, p.y);
-  const side = y >= x && y >= z ? n.y : x >= z ? n.x : n.z;
-  const flats = rings.map((r) => r.map(flat));
-  for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(flats[0], flats.slice(1))) {
-    const f = flats.flat(), ccw = (f[b].x - f[a].x) * (f[c].y - f[a].y) - (f[b].y - f[a].y) * (f[c].x - f[a].x) > 0;
-    emit(all[a], all[ccw === side > 0 ? b : c], all[ccw === side > 0 ? c : b], n);
-  }
-}
-const points3 = (r) => { const out = []; for (let i = 0; i < r.length; i += 3) out.push(new THREE.Vector3(r[i] / 10, r[i + 1] / 10, r[i + 2] / 10)); return out; };
-const points2 = (r) => { const out = []; for (let i = 0; i < r.length; i += 2) out.push(new THREE.Vector3(r[i] / 10, 0, r[i + 1] / 10)); return out; };
 function geometry(pos, nor, uv, col) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -583,78 +665,128 @@ function geometry(pos, nor, uv, col) {
   return g;
 }
 
-const WALLS = [0xe8e2d6, 0xd3d8da, 0xcbbfae, 0xf2eee6, 0xb7c2c8, 0xd9b9a0, 0xc4cbbd].map((c) => new THREE.Color(c)), GLASS = new THREE.Color(0x9cc0d4), CONCRETE = new THREE.Color(0xc9ccca), SPECIAL = new THREE.Color(0xffc21a);
-// The photos are taken in blue shade and include the windows. Take the blue cast out (so that the average building
-// is grey: the sun is warm enough), then make them brighter and the differences stronger. Towers get some blue: glass
-const cast = [0, 1].map((part) => {
-  const sum = [0, 0, 0];
-  for (const b of city.b) if (b.c) [16, 8, 0].forEach((s, i) => { sum[i] += b.c[part] >> s & 255; });
-  const grey = (sum[0] + sum[1] + sum[2]) / 3;
-  return [1.01, 1, .99].map((warm, i) => grey / sum[i] * warm / 255);
-});
-const lively = (hex, part) => {
-  const c = new THREE.Color().setRGB(...[16, 8, 0].map((s, i) => Math.min(1, (hex >> s & 255) * cast[part][i])), THREE.SRGBColorSpace), k = c.getHSL({}, THREE.SRGBColorSpace);
-  return c.setHSL(k.h, Math.min(.6, k.s * 2.6), Math.min(.93, .45 + k.l * .75), THREE.SRGBColorSpace);
-};
-const colorOf = (b, i, part = 0) => SKILLS[b.n] ? SPECIAL : b.c ? lively(b.c[part], part).lerp(GLASS, b.h > 900 && !part ? .55 : 0) : b.u ? CONCRETE : b.h > 900 ? GLASS : WALLS[(i * 7 + b.h) % WALLS.length];
-const shapes = city.b.map((b, i) => {
-  const pos = [], nor = [], uv = [], col = [], wall = colorOf(b, i), roof = b.c && !SKILLS[b.n] ? colorOf(b, i, 1) : wall.clone().multiplyScalar(.78);
-  for (const rings of b.p) triangles(rings.map(points3), (p, q, r, n) => {
-    const up = Math.abs(n.y) > .5, l = Math.hypot(n.x, n.z) || 1;
-    for (const v of [p, q, r]) {
-      pos.push(v.x, v.y, v.z); nor.push(n.x, n.y, n.z);
-      up || b.u ? uv.push(.01, .01) : uv.push((v.x * -n.z + v.z * n.x) / l / TILE, v.y / TILE);
-      col.push(...(up ? roof : wall).toArray());
+const SPECIAL = new THREE.Color(0xffc21a);
+const colorOf = (s, roof) => { const c = roof ? s.roof : s.wall; return SKILLS[s.n] ? SPECIAL : new THREE.Color().setRGB((c >> 11) / 31, (c >> 5 & 63) / 63, (c & 31) / 31, THREE.SRGBColorSpace); };
+const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), N = new THREE.Vector3();
+function shapeOf(s) {
+  const pos = [], nor = [], uv = [], col = [], wall = colorOf(s).toArray(), roof = SKILLS[s.n] ? wall.map((v) => v * .78) : colorOf(s, true).toArray(), { v, t } = s;
+  const face = () => {
+    N.crossVectors(new THREE.Vector3().subVectors(B, A), new THREE.Vector3().subVectors(C, A)).normalize();
+    const up = Math.abs(N.y) > .5, l = Math.hypot(N.x, N.z) || 1, c = up ? roof : wall;
+    for (const p of [A, B, C]) {
+      pos.push(p.x, p.y, p.z); nor.push(N.x, N.y, N.z); col.push(c[0], c[1], c[2]);
+      if (up || s.kind === 2) uv.push(.01, .01); else uv.push((p.x * -N.z + p.z * N.x) / l / PANE, p.y / PANE);
     }
-  });
+  };
+  const at = (p, j) => s.kind ? p.set(v[j * 3], v[j * 3 + 1], v[j * 3 + 2]).multiplyScalar(.1) : p.set(v[j * 2] / 10, s.h, v[j * 2 + 1] / 10);
+  for (let j = 0; j < t.length; j += 3) { at(A, t[j]); at(B, t[j + 1]); at(C, t[j + 2]); face(); if (!s.kind && N.y < 0) { for (let i = nor.length - 9; i < nor.length; i++) nor[i] = -nor[i]; const e = pos.length; [3, 4, 5].forEach((i) => { [pos[e - 9 + i], pos[e - 6 + i]] = [pos[e - 6 + i], pos[e - 9 + i]]; }); } }
+  if (!s.kind) {  // walls down from the outline
+    let turn = 0;
+    const n = v.length / 2, x = (j) => v[j % n * 2] / 10, z = (j) => v[j % n * 2 + 1] / 10;
+    for (let j = 0; j < n; j++) turn += x(j) * z(j + 1) - x(j + 1) * z(j);
+    for (let j = 0; j < n; j++) {
+      const [p, q] = turn > 0 ? [j + 1, j] : [j, j + 1];
+      A.set(x(p), 0, z(p)); B.set(x(q), 0, z(q)); C.set(x(q), s.h, z(q)); face();
+      B.copy(C); C.set(x(p), s.h, z(p)); face();
+    }
+  }
+  if (!pos.length) for (let i = 0; i < 9; i++) { pos.push(0); nor.push(0); col.push(0); if (i % 3) uv.push(0); }
   return geometry(pos, nor, uv, col);
-});
-// All whole buildings are drawn in one go: hundreds of separate meshes are too slow. Building i is instance i
-const whole = new THREE.BatchedMesh(shapes.length, shapes.reduce((n, s) => n + s.attributes.position.count, 0), 0, material);
-whole.castShadow = whole.receiveShadow = true;
-whole.frustumCulled = whole.perObjectFrustumCulled = whole.sortObjects = false;
-for (const s of shapes) whole.addInstance(whole.addGeometry(s));
-scene.add(whole);
+}
 
-// The ground follows the real land. Its outer edge is stretched far out, into the haze
+// The ground of a tile: a picture of its roads, water and parks, laid over the land
+const GROUND = '#a9aba3', KINDS = ['#5f666e', '#9a9a94', '#5d8fae', '#8ba673', '#8b857b']; // road, pavement, water, park, railway
+function groundOf(tile) {
+  const PX = 512, c = document.createElement('canvas'), ink = c.getContext('2d'), g = tile.ground, size = PX / TILE / 10, step = world.land.step, n = TILE / step;
+  c.width = c.height = PX;
+  ink.fillStyle = GROUND; ink.fillRect(0, 0, PX, PX);
+  for (let j = 0; j < g.length;) {
+    const kind = g[j++];
+    ink.fillStyle = KINDS[kind]; ink.beginPath();
+    for (let rings = g[j++]; rings; rings--) for (let left = g[j++], x = 0, z = 0, first = true; left; left--, first = false) { x += g[j++]; z += g[j++]; ink[first ? 'moveTo' : 'lineTo'](x * size + PX / 2, z * size + PX / 2); }
+    ink.fill('evenodd');
+  }
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4;
+  const shape = new THREE.PlaneGeometry(TILE, TILE, n, n).rotateX(-Math.PI / 2), p = shape.attributes.position, q = shape.attributes.normal, h = (x, z) => landAt(world.land, x, z);
+  for (let i = 0; i < p.count; i++) {
+    const x = tile.x + p.getX(i), z = tile.z + p.getZ(i);
+    p.setXYZ(i, x, h(x, z), z); N.set(h(x - step, z) - h(x + step, z), 2 * step, h(x, z - step) - h(x, z + step)).normalize(); q.setXYZ(i, N.x, N.y, N.z);
+  }
+  const m = new THREE.Mesh(shape, new THREE.MeshLambertMaterial({ map }));
+  shape.computeBoundingSphere(); m.receiveShadow = true;
+  return m;
+}
+// All whole buildings of a tile are drawn in one go: hundreds of separate meshes are too slow. Building n of the tile is instance n
+const drawn = new Map(); // tile key -> { tile, whole, ground }
+function drawTile(tile) {
+  const shapes = tile.b.map(shapeOf), whole = new THREE.BatchedMesh(Math.max(1, shapes.length), shapes.reduce((n, s) => n + s.attributes.position.count, 3), 0, material);
+  whole.castShadow = whole.receiveShadow = true;
+  whole.colorTexture = null; // three.js 0.170 looks for this missing name, and without it prepares the material anew for every tile in every frame
+  whole.perObjectFrustumCulled = whole.sortObjects = false;
+  shapes.forEach((s, i) => { whole.addInstance(whole.addGeometry(s)); whole.setMatrixAt(i, M.makeTranslation(tile.b[i].x, tile.b[i].y, tile.b[i].z)); });
+  if (shapes.length) whole.computeBoundingSphere();
+  const ground = groundOf(tile), first = (film?.real || game).buildings.findIndex((b) => b.tile === tile);
+  scene.add(whole, ground);
+  drawn.set(tile.key, { tile, whole, ground, first });
+  for (const b of game.awake) if (b.tile === tile) b.drawn = '';
+  skyline(tile.key, false);
+}
+function dropTile(key) {
+  const { whole, ground } = drawn.get(key);
+  scene.remove(whole, ground); whole.dispose(); ground.geometry.dispose(); ground.material.map.dispose(); ground.material.dispose();
+  drawn.delete(key); skyline(key, true);
+}
+function reset(b) {  // drawn as it was built
+  const d = drawn.get(b.tile.key);
+  if (!d) return;
+  const n = b.tile.b.indexOf(b.s);
+  d.whole.setVisibleAt(n, true); d.whole.setMatrixAt(n, M.makeTranslation(b.s.x, b.s.y, b.s.z)); d.whole.frustumCulled = true;
+}
+
+// Further out: the bare land, and one box for every tall building
 {
-  const { n, far, step } = city.land, shape = new THREE.PlaneGeometry(1, 1, n - 1, n - 1).rotateX(-Math.PI / 2), p = shape.attributes.position;
-  for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) {
-    const out = (v) => v === 0 ? -3000 : v === n - 1 ? 3000 : v * step - far;
-    p.setXYZ(k * n + i, out(i), city.land.h[k * n + i] / 10, out(k));
+  const { nx, nz, x0, z0, step } = world.land, W = Math.floor((nx - 1) / 4), H = Math.floor((nz - 1) / 4), shape = new THREE.PlaneGeometry(1, 1, W, H).rotateX(-Math.PI / 2), p = shape.attributes.position;
+  for (let k = 0; k <= H; k++) for (let i = 0; i <= W; i++) {
+    const x = x0 + i * step * 4, z = z0 + k * step * 4, out = (v, n) => v === 0 ? -4000 : v === n ? 4000 : 0;
+    p.setXYZ(k * (W + 1) + i, x + out(i, W), landAt(world.land, x, z) - 5, z + out(k, H));
   }
   shape.computeVertexNormals();
-  const ground = new THREE.Mesh(shape, new THREE.MeshLambertMaterial({ color: 0xa9aba3 }));
-  ground.receiveShadow = true;
-  scene.add(ground);
+  const land = new THREE.Mesh(shape, new THREE.MeshLambertMaterial({ color: 0x9b9d96 }));
+  land.frustumCulled = false; scene.add(land);
 }
-function lay(shapes, color, lift, rank) {  // roads and pavements lie on the land: cut them small enough to follow it
-  const pos = [], nor = [];
-  const cut = (a, b, c) => {
-    const ab = a.distanceToSquared(b), bc = b.distanceToSquared(c), ca = c.distanceToSquared(a), most = Math.max(ab, bc, ca);
-    if (most > 144) {
-      const [p, q, r] = most === ab ? [a, b, c] : most === bc ? [b, c, a] : [c, a, b], m = p.clone().add(q).multiplyScalar(.5);
-      cut(p, m, r); cut(m, q, r);
-    } else for (const v of [a, b, c]) { pos.push(v.x, landAt(city.land, v.x, v.z) + lift, v.z); nor.push(0, 1, 0); }
-  };
-  for (const r of shapes) triangles(r.map(points2), (a, b, c, n) => n.y > 0 ? cut(a, b, c) : cut(a, c, b));
-  const m = new THREE.Mesh(geometry(pos, nor), new THREE.MeshLambertMaterial({ color, polygonOffset: true, polygonOffsetFactor: -rank, polygonOffsetUnits: -rank }));
-  m.receiveShadow = true;
-  scene.add(m);
+const farOf = new Map(), farAt = [];
+const boxesFar = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0), new THREE.MeshLambertMaterial(), world.far.length / 11), spires = new THREE.InstancedMesh(new THREE.ConeGeometry(.6, 1, 4).rotateY(Math.PI / 4).translate(0, .5, 0), boxesFar.material, 4);
+spires.count = 0;
+{
+  const f = world.far, turn = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
+  for (let j = 0, n = 0; j < f.length; j += 11, n++) {
+    const [i, k, x, z, y, h, w, d, a, c, spire] = f.subarray(j, j + 11), key = tileKey(i, k), color = new THREE.Color().setRGB((c >> 11 & 31) / 31, (c >> 5 & 63) / 63, (c & 31) / 31, THREE.SRGBColorSpace).multiplyScalar(.9), mesh = spire ? spires : boxesFar, id = spire ? spires.count++ : n;
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), turn.setFromAxisAngle(Y, -a * Math.PI / 180), new THREE.Vector3(w, h, d));
+    mesh.setMatrixAt(id, m); mesh.setColorAt(id, color);
+    if (spire) boxesFar.setMatrixAt(n, new THREE.Matrix4().makeScale(0, 0, 0));
+    (farOf.get(key) || farOf.set(key, []).get(key)).push({ mesh, id, m });
+  }
+  boxesFar.frustumCulled = spires.frustumCulled = false; scene.add(boxesFar, spires);
 }
-lay(city.roads, 0x5f666e, .3, 2);
-lay(city.walks, 0x9a9a94, .4, 4);
+const NOTHING = new THREE.Matrix4().makeScale(0, 0, 0);
+function skyline(key, on) { for (const { mesh, id, m } of farOf.get(key) || []) { mesh.setMatrixAt(id, on ? m : NOTHING); mesh.instanceMatrix.needsUpdate = true; } }
 
 // Broken buildings are drawn as boxes. A piece gets its box the first time it is drawn
-let game = newGame(city);
-const boxes = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ map: facade }), game.chunks.length);
-boxes.castShadow = boxes.receiveShadow = true;
-boxes.frustumCulled = false;
-boxes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-boxes.count = 0;
+let game = newGame(world), boxes = null;
 const tint = new THREE.Color();
-boxes.setColorAt(0, tint); // makes room for the colours
-scene.add(boxes);
+function makeBoxes(room) {  // when the room is used up, a bigger one takes over what is there
+  const old = boxes;
+  boxes = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), old?.material || new THREE.MeshLambertMaterial({ map: facade }), room);
+  boxes.castShadow = boxes.receiveShadow = true;
+  boxes.frustumCulled = false;
+  boxes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  boxes.count = 0;
+  boxes.setColorAt(0, tint); // makes room for the colours
+  if (old) { boxes.count = old.count; boxes.instanceMatrix.array.set(old.instanceMatrix.array); boxes.instanceColor.array.set(old.instanceColor.array); scene.remove(old); old.geometry.dispose(); old.dispose(); }
+  scene.add(boxes);
+}
+makeBoxes(30000);
 const earth = new THREE.MeshLambertMaterial({ color: 0x4b3d31, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
 const holes = new THREE.Group();
 scene.add(holes);
@@ -677,18 +809,55 @@ dust.frustumCulled = false;
 scene.add(dust);
 
 // ----- camera
-const view = innerWidth < innerHeight ? { x: -55, z: 10, yaw: -.45, tilt: .85, far: 1000 } : { x: 10, z: 0, yaw: -.45, tilt: .85, far: 640 };
+const view = innerWidth < innerHeight ? { x: -55, z: 10, y: 0, yaw: -.45, tilt: .85, far: 1000 } : { x: 10, z: 0, y: 0, yaw: -.45, tilt: .85, far: 640 };
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const jitter = (a) => (Math.random() - .5) * 2 * a; // not dice(): the screen must not disturb the replay
-let shake = 0, slow = 0;
+let shake = 0, slow = 0, wasX = view.x, wasZ = view.z;
+const inCity = (x, z) => world.exists.has(tileKey(Math.floor(x / TILE), Math.floor(z / TILE)));
 function aim() {
-  const most = city.half + 40;
-  view.x = Math.max(-most, Math.min(most, view.x)); view.z = Math.max(-most, Math.min(most, view.z));
+  if (!inCity(view.x, view.z)) { if (inCity(view.x, wasZ)) view.z = wasZ; else if (inCity(wasX, view.z)) view.x = wasX; else { view.x = wasX; view.z = wasZ; } } // along the edge of the map
+  wasX = view.x; wasZ = view.z; view.y = landAt(world.land, view.x, view.z) + 10;
   view.far = Math.max(180, Math.min(1100, view.far)); view.tilt = Math.max(.35, Math.min(1.45, view.tilt));
   const c = Math.cos(view.tilt) * view.far, j = calm ? 0 : shake;
-  camera.position.set(view.x + Math.sin(view.yaw) * c + jitter(j), 30 + Math.sin(view.tilt) * view.far + jitter(j), view.z + Math.cos(view.yaw) * c + jitter(j));
-  camera.lookAt(view.x, 30, view.z);
+  camera.position.set(view.x + Math.sin(view.yaw) * c + jitter(j), view.y + Math.sin(view.tilt) * view.far + jitter(j), view.z + Math.cos(view.yaw) * c + jitter(j));
+  camera.lookAt(view.x, view.y, view.z);
   camera.updateMatrixWorld();
+  const x = Math.round((view.x - Math.sin(view.yaw) * 120) / 64) * 64, z = Math.round((view.z - Math.cos(view.yaw) * 120) / 64) * 64; // the shadows follow in steps, or their edges would crawl
+  if (sun.target.position.x !== x || sun.target.position.z !== z || !sun.userData.placed) {
+    sun.userData.placed = true; sun.target.position.set(x, view.y, z); sun.position.copy(sun.target.position).add(SUN); sun.target.updateMatrixWorld();
+    canvas3d.shadowMap.needsUpdate = true;
+  }
+}
+
+// ----- the tiles near the camera are fetched, drawn, and dropped again when far away
+const files = new Map(), waiting = new Set(); let retry = 0, streaming = 0; // files: tile key -> the tile, once read
+function nearTiles() {
+  const x = view.x - Math.sin(view.yaw) * 180, z = view.z - Math.cos(view.yaw) * 180, list = [], c = Math.ceil(SEEN / TILE) + 1, ci = Math.floor(x / TILE), ck = Math.floor(z / TILE);
+  for (let i = ci - c; i <= ci + c; i++) for (let k = ck - c; k <= ck + c; k++) {
+    const d = Math.hypot((i + .5) * TILE - x, (k + .5) * TILE - z), key = tileKey(i, k);
+    if (d < SEEN && world.exists.has(key)) list.push({ i, k, key, d: Math.hypot((i + .5) * TILE - view.x, (k + .5) * TILE - view.z) });
+  }
+  return { x, z, list: list.sort((a, b) => a.d - b.d) };
+}
+function loadTiles(now, all) {  // all: draw everything that is here at once, else one tile a frame
+  const { x, z, list } = nearTiles();
+  for (const { i, k, key } of list) {
+    const tile = files.get(key);
+    if (!tile) {
+      if (waiting.size >= 5 || waiting.has(key) || now < retry) continue;
+      waiting.add(key);
+      fetchFile(`${i}_${k}`).then((b) => files.set(key, readTile(b, i, k))).catch(() => { retry = performance.now() + 3000; }).finally(() => waiting.delete(key));
+    } else if (!drawn.has(key) || !film && !game.here.has(key)) {
+      if (!film) addTile(game, tile);
+      if (!drawn.has(key)) drawTile(tile);
+      canvas3d.shadowMap.needsUpdate = true;
+      streaming = 1;
+      if (!all) break;
+    }
+  }
+  for (const [key, { tile }] of drawn) if (Math.hypot(tile.x - x, tile.z - z) > SEEN + 200 && !game.awake.some((b) => b.tile === tile && !['stand', 'gone'].includes(b.state))) dropTile(key);
+  const ready = list.filter((t) => t.d < 420).every((t) => drawn.has(t.key));
+  $('message').hidden = ready || !!film;
 }
 let sharp = Math.min(devicePixelRatio, 2);
 function resize() {
@@ -707,23 +876,26 @@ const ray = new THREE.Raycaster(), spot = new THREE.Vector3(), plane = new THREE
 function lookFrom(x, y) { ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), camera); }
 function onPlane(x, y, height) { lookFrom(x, y); plane.constant = -height; return ray.ray.intersectPlane(plane, spot); }
 function pick() {  // broken ones are hidden, but their old outline can still be grabbed
-  game.buildings.forEach((b, i) => whole.setVisibleAt(i, b.state === 'stand'));
-  const hit = ray.intersectObject(whole, false)[0];
-  game.buildings.forEach((b, i) => whole.setVisibleAt(i, !b.broken));
-  return hit && game.buildings[hit.batchId];
+  const show = (f) => { for (const b of game.awake) { const d = drawn.get(b.tile.key); if (d) d.whole.setVisibleAt(b.i - d.first, f(b)); } };
+  show((b) => b.state === 'stand');
+  const [hit] = ray.intersectObjects([...drawn.values()].map((d) => d.whole), false);
+  show((b) => !b.broken);
+  const d = hit && drawn.get([...drawn.keys()].find((key) => drawn.get(key).whole === hit.object));
+  return d && game.buildings[d.first + hit.batchId];
 }
 const fingers = new Map();
 let mode = '', trail = [], since = 0, startX = 0, startY = 0, two = null;
 const pair = () => { const [a, b] = fingers.values(); return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) || 1, r: Math.atan2(b.y - a.y, b.x - a.x) }; };
 function slide(x0, y0, x1, y1) {
-  const a = onPlane(x0, y0, 12)?.clone(), b = onPlane(x1, y1, 12);
+  const a = onPlane(x0, y0, view.y)?.clone(), b = onPlane(x1, y1, view.y);
   if (!a || !b || a.distanceTo(b) > view.far) return;
   view.x += a.x - b.x; view.z += a.z - b.z; aim();
 }
 function pointHand(e) {
-  const p = onPlane(e.clientX, e.clientY, HOLD);
+  const p = onPlane(e.clientX, e.clientY, view.y + HOLD - 10);
   if (!p) return;
-  game.tx = Math.max(-EDGE, Math.min(EDGE, p.x)); game.tz = Math.max(-EDGE, Math.min(EDGE, p.z));
+  const d = Math.hypot(p.x - view.x, p.z - view.z), far = Math.min(1, 800 / d);
+  game.tx = view.x + (p.x - view.x) * far; game.tz = view.z + (p.z - view.z) * far;
   trail.push({ t: e.timeStamp, x: game.tx, z: game.tz });
   while (trail.length > 2 && e.timeStamp - trail[0].t > 90) trail.shift();
 }
@@ -876,8 +1048,9 @@ const noisy = () => !quiet && audio?.state === 'running' ? sound : null;
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), AX = new THREE.Vector3(), S = new THREE.Vector3(), O = new THREE.Vector3();
 function drawBox(q) {
   if (q.box === undefined) {
+    if (boxes.count === boxes.instanceMatrix.count) makeBoxes(boxes.count * 2);
     q.box = boxes.count++;
-    boxes.setColorAt(q.box, tint.copy(colorOf(city.b[q.b.i], q.b.i)).multiplyScalar(.82 + (q.i * 37 % 10) / 50));
+    boxes.setColorAt(q.box, tint.copy(q.b.paint ||= colorOf(q.b.s)).multiplyScalar(.82 + ((q.b.i + q.n) * 37 % 10) / 50));
     boxes.instanceColor.needsUpdate = true;
   }
   const b = q.b, s = q.loose ? q : b;
@@ -888,12 +1061,12 @@ function drawBox(q) {
 function digHole(b) {
   const cols = b.cols.filter((c) => c.under < 2); // nothing to dig up under a bridge
   const shape = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), m = new THREE.InstancedMesh(shape, earth, cols.length);
-  // b.x and b.z change once it flies, so take the drawn city's own numbers
+  // b.x and b.z change once it flies, so take the numbers of the file
   cols.forEach((c, i) => {
-    const x = city.b[b.i].x / 10 + c.x, z = city.b[b.i].z / 10 + c.z;
-    m.setMatrixAt(i, M.makeScale(b.chunks[0].w * 1.05, 1, b.chunks[0].w * 1.05).setPosition(x, landAt(city.land, x, z) + .7, z));
+    const x = b.s.x + c.x, z = b.s.z + c.z;
+    m.setMatrixAt(i, M.makeScale(b.chunks[0].w * 1.05, 1, b.chunks[0].w * 1.05).setPosition(x, landAt(world.land, x, z) + .7, z));
   });
-  m.receiveShadow = true;
+  m.receiveShadow = true; m.frustumCulled = false;
   m.userData.of = b.i;
   holes.add(m);
 }
@@ -920,16 +1093,17 @@ function react(e) {
 let frame = 0; // a piece that moved in several ticks is drawn once
 function draw(dt) {
   for (const e of game.events.splice(0)) react(e);
-  noisy()?.pull(game.held?.state === 'pull' ? .25 + .75 * Math.min(1, game.held.t) : game.buildings.some((b) => b.state === 'push') ? 1 : 0);
+  noisy()?.pull(game.held?.state === 'pull' ? .25 + .75 * Math.min(1, game.held.t) : game.awake.some((b) => b.state === 'push') ? 1 : 0);
   let moved = game.moved.length > 0;
-  game.buildings.forEach((b, i) => {
+  for (const b of game.awake) {
     const still = b.state === 'stand' || b.state === 'gone';
-    if (still && b.drawn === b.state + b.broken) return;
+    if (still && b.drawn === b.state + b.broken) continue;
     b.drawn = still ? b.state + b.broken : ''; moved = true;
-    whole.setVisibleAt(i, !b.broken);
-    if (!b.broken) { place(b, 0, 0, 0, O); whole.setMatrixAt(i, M.compose(O, Q.setFromAxisAngle(AX.set(b.ax, 0, b.az), b.ang), S.setScalar(b.size))); }
+    const d = drawn.get(b.tile.key), n = d && b.i - d.first;
+    if (d) { d.whole.setVisibleAt(n, !b.broken); d.whole.frustumCulled = false; }
+    if (!b.broken) { place(b, 0, 0, 0, O); d?.whole.setMatrixAt(n, M.compose(O, Q.setFromAxisAngle(AX.set(b.ax, 0, b.az), b.ang), S.setScalar(b.size))); }
     else if (!still) for (const q of b.chunks) if (!q.loose) game.moved.push(q);
-  });
+  }
   if (game.moved.length) { frame++; for (const q of game.moved) if (q.seen !== frame) { q.seen = frame; drawBox(q); } game.moved.length = 0; boxes.instanceMatrix.clearUpdateRanges(); boxes.instanceMatrix.addUpdateRange(0, boxes.count * 16); boxes.instanceMatrix.needsUpdate = true; } // send only the boxes in use
   if (moved) canvas3d.shadowMap.needsUpdate = true;
   const w = game.waves.at(-1);
@@ -962,8 +1136,8 @@ let records = null;
 try {
   firebase.initializeApp({ apiKey: 'AIzaSyClcn7gdyPAnO3J9Ho8_yAc59vlwb7i5II', authDomain: 'kakeibo-family-874a4.firebaseapp.com',
     databaseURL: 'https://kakeibo-family-874a4-default-rtdb.asia-southeast1.firebasedatabase.app', projectId: 'kakeibo-family-874a4', appId: '1:1037397086146:web:bf832935bd57e8c260505b' });
-  // earlier rounds ('shibuya' to 'shibuya-3', without skills, without giants, with a smaller city) score differently, so they stay apart
-  records = firebase.database().ref(`${APP_ROOT}/scores/shibuya-6`);
+  // earlier rounds ('shibuya' to 'shibuya-6', with fewer skills and a smaller city) score differently, so they stay apart
+  records = firebase.database().ref(`${APP_ROOT}/scores/tokyo-1`);
 } catch { /* no connection: the game still works, only the ranking does not */ }
 const soon = (p) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 8000))]);
 const memory = { get name() { try { return localStorage.getItem('tokyo-nage-name') || ''; } catch { return ''; } }, set name(v) { try { localStorage.setItem('tokyo-nage-name', v); } catch { /* private window */ } } };
@@ -1023,24 +1197,26 @@ let film = null;
 function redraw() {  // the boxes belong to another copy of the city now
   boxes.count = 0;
   for (const p of puffs) p.age = 1;
-  for (const b of game.buildings) { b.drawn = ''; if (b.broken) for (const q of b.chunks) { q.box = undefined; game.moved.push(q); } }
+  for (const b of game.awake) { b.drawn = ''; if (b.broken) for (const q of b.chunks) { q.box = undefined; game.moved.push(q); } }
 }
-function showHoles() { for (const m of holes.children) m.visible = !film || game.buildings[m.userData.of].state !== 'stand'; }
+function showHoles() { for (const m of holes.children) m.visible = !film || (game.buildings[m.userData.of]?.state ?? 'stand') !== 'stand'; }
 function startFilm(best) {
-  const real = game, w = best.shot.buildings[best.weapon.i], x = best.x / best.points, z = best.z / best.points;
+  const real = game, w = best.shot.buildings.find((b) => b.i === best.weapon.i), x = best.x / best.points, z = best.z / best.points;
   const need = (best.last - best.from) / 60 + 1, SHOW = Math.max(5.5, Math.min(7, need / .6)); // seconds; a long chain gets a little more
-  game = replay(city, real, best);
+  for (const b of real.awake) reset(b);
+  game = replay(real, best);
   film = { real, best, t: -.5, show: SHOW, rate: Math.max(.35, Math.min(.6, need / SHOW)), view: { ...view } };
   Object.assign(view, { x: x * .85 + w.px * .15, z: z * .85 + w.pz * .15, tilt: .8, far: Math.max(420, Math.min(900, 330 + 1.3 * Math.hypot(x - w.px, z - w.pz))) * (innerWidth < innerHeight ? 1.2 : 1) });
   shake = slow = owed = 0;
-  redraw(); showHoles(); aim();
+  redraw(); showHoles(); aim(); loadTiles(0, true);
 }
 function endFilm() {
   if (!film) return;
   const { real, view: old } = film;
-  film = null; game = real; Object.assign(view, old);
+  for (const b of game.awake) reset(b);
+  film = null; game = real; Object.assign(view, old); wasX = view.x; wasZ = view.z;
   shake = owed = 0; game.events.length = 0;
-  redraw(); showHoles(); aim();
+  redraw(); showHoles(); aim(); loadTiles(0, true);
 }
 function runFilm(dt) {
   film.t += dt;
@@ -1050,7 +1226,7 @@ function runFilm(dt) {
 }
 
 function board() {
-  $('power').hidden = $('reset').hidden = !!film; // starting over now would lose the score before it is sent
+  $('power').hidden = $('reset').hidden = $('travel').hidden = !!film; // starting over now would lose the score before it is sent
   if (film) {
     put('time', '最高の1投'); put('score', tons(film.best.points)); put('throw', nameOf(film.best.weapon));
     $('time').classList.remove('late'); $('ranking').hidden = true;
@@ -1064,8 +1240,8 @@ function board() {
   const full = game.power >= 1, bar = $('power'), part = Math.round(game.power * 100);
   if (bar.ariaValueNow !== String(part)) { bar.ariaValueNow = part; bar.firstChild.style.transform = `scaleX(${game.power})`; bar.classList.toggle('full', full); }
   put('throw', skill ? `${full ? '巨大' : ''}${game.held.name}：${skill}` : full ? (game.held ? '巨大化！' : '次につかむ建物が巨大化！') : t?.count ? `+${tons(t.points)}` + (t.up >= 1.1 ? ` 格上${t.up.toFixed(1)}倍` : '') + (t.chain ? ` 連鎖${t.chain}` : '') : '');
-  $('ranking').hidden = game.started && !game.over;
-  if (!game.over || shown) return;
+  $('ranking').hidden = game.started && !game.ended;
+  if (!game.ended || shown) return;
   const best = bestOf(game);
   if (best.shot && !filmed) { filmed = true; return startFilm(best); }
   shown = true;
@@ -1081,13 +1257,17 @@ function restore() {
   endFilm();
   $('banner').hidden = true;
   shown = filmed = false;
-  game = newGame(city);
+  for (const b of game.awake) reset(b);
+  game = newGame(world);
+  for (const d of drawn.values()) { d.first = game.buildings.length; addTile(game, d.tile); }
+  for (const m of holes.children) m.dispose();
+  for (const key of files.keys()) if (!drawn.has(key)) files.delete(key); // places left behind in the last round
   holes.clear();
   boxes.count = 0;
   for (const p of puffs) p.age = 1;
   mode = '';
 }
-$('reset').addEventListener('click', () => { if (game.started && !game.over) $('ask').showModal(); else restore(); });
+$('reset').addEventListener('click', () => { if (game.started && !game.ended) $('ask').showModal(); else restore(); });
 $('again').addEventListener('click', () => { $('ask').close(); restore(); });
 $('go-on').addEventListener('click', () => $('ask').close());
 $('next').addEventListener('click', () => { $('result').close(); restore(); });
@@ -1102,6 +1282,16 @@ $('sound').addEventListener('click', () => {
 });
 $('ranking').addEventListener('click', () => { $('table').showModal(); put('table-note', '読み込み中…'); list($('table-ranks'), $('table-note')); });
 $('close').addEventListener('click', () => $('table').close());
+// ----- going somewhere else
+const PLACES = [['渋谷', -55, 10], ['原宿', 130, -1250], ['新宿', -560, -3500], ['池袋', 1150, -7750], ['上野', 6750, -5950], ['秋葉原', 6450, -4400], ['東京駅', 5900, -2500], ['銀座', 5750, -1450], ['東京タワー', 4006, 60], ['六本木', 2650, -150], ['品川', 3350, 3350], ['目黒', 1300, 2700], ['浅草', 8650, -6050], ['スカイツリー', 9900, -5600]];
+$('places').append(...PLACES.map(([name, x, z]) => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.textContent = name;
+  b.addEventListener('click', () => { $('map').close(); view.x = wasX = x; view.z = wasZ = z; aim(); });
+  return b;
+}));
+$('travel').addEventListener('click', () => { if (!game.held) $('map').showModal(); });
+$('stay').addEventListener('click', () => $('map').close());
 $('look').addEventListener('click', () => $('result').close());
 
 const meter = document.getElementById('fps');
@@ -1111,12 +1301,14 @@ function loop(now) {
   requestAnimationFrame(loop);
   const real = (now - before) / 1000, dt = Math.min(.05, real);
   before = now;
-  if (film) runFilm(dt); else if (!$('ask').open) owed += dt * (slow > 0 ? .25 : 1); // the clock waits for the answer
+  if (film) runFilm(dt); else if (!$('ask').open && !$('map').open) owed += dt * (slow > 0 ? .25 : 1); // the clock waits for the answer
   slow -= dt;
+  loadTiles(now);
   if (!film) for (; owed >= 1 / 60; owed -= 1 / 60) step(game, 1 / 60);
   draw(dt);
   board();
-  if (real < .5 && now > 4000) { frames++; spent += real; } // longer gaps mean the page was in the background; the first seconds are always slow
+  if ((streaming -= dt) > 0) frames = spent = 0; // tiles are arriving: these frames say nothing about the device
+  else if (real < .5 && now > 4000) { frames++; spent += real; } // longer gaps mean the page was in the background; the first seconds are always slow
   if (spent > 1) {
     const fps = frames / spent;
     if (!meter.hidden) meter.textContent = `${fps.toFixed(0)} fps  画質 ${sharp.toFixed(2)}  破片 ${game.active.length}`;
@@ -1126,9 +1318,8 @@ function loop(now) {
 }
 restore();
 aim();
-document.getElementById('message').remove();
 requestAnimationFrame((t) => { before = t; loop(t); });
-if (!meter.hidden) window.debug = { get game() { return game; }, get film() { return film; }, endFilm, view, aim, canvas3d, camera, makeSound, get audio() { return audio?.state; } }; // for measuring only
+if (!meter.hidden) window.debug = { get game() { return game; }, get film() { return film; }, get world() { return world; }, drawn, files, waiting, endFilm, view, aim, canvas3d, camera, makeSound, get audio() { return audio?.state; } }; // for measuring only
 </script>
 </body>
 </html>

@@ -59,10 +59,17 @@ dialog h1 { font-size: 21px; margin: 0 0 4px; }
 dialog p { margin: 0 0 14px; }
 #prizes { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-bottom: 18px; }
 .prize { width: 116px; font-size: 13px; }
+#prizes.many { gap: 12px 8px; }
+#prizes.many .prize { width: 90px; font-size: 12px; }
 .prize svg { height: 76px; margin-bottom: 4px; padding: 6px; background: #4b2f1d; border-radius: 10px; }
-#again, #go { width: 100%; background: #a92f2b; font-size: 17px; }
-.toBook, #bookClose { width: 100%; background: #5d4630; font-size: 17px; }
-.toBook { margin-top: 10px; }
+#again, #go, #dive { width: 100%; background: #a92f2b; font-size: 17px; }
+#dive { margin-top: 10px; background: #2f4f9e; }
+#dive small { display: block; font-size: 12px; font-weight: 400; }
+#dive small:empty { display: none; }
+.toBook, #home, #bookClose { width: 100%; background: #5d4630; font-size: 17px; }
+.toBook, #home { margin-top: 10px; }
+.pair { display: flex; gap: 10px; }
+.pair button { font-size: 14px; padding: 0 4px; }
 #bookList { max-height: calc(100dvh - 230px); overflow-y: auto; overscroll-behavior: contain; margin-bottom: 14px; }
 #bookList h2 { font-size: 15px; margin: 0 0 8px; }
 .shelf { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 8px; margin-bottom: 16px; }
@@ -91,6 +98,7 @@ dialog p { margin: 0 0 14px; }
 <dialog id="title" aria-labelledby="titleText">
   <h1 id="titleText">化石掘り</h1><p>音が出ます</p>
   <button id="go" type="button">掘りはじめる</button>
+  <button id="dive" type="button">深く潜る<small id="best"></small></button>
   <button class="toBook" type="button">図鑑</button>
   <p id="credit">声 VOICEVOX:ずんだもん</p>
 </dialog>
@@ -98,7 +106,7 @@ dialog p { margin: 0 0 14px; }
   <h1 id="resultTitle"></h1><p id="resultText"></p>
   <div id="prizes"></div>
   <button id="again" type="button">もう一回</button>
-  <button class="toBook" type="button">図鑑</button>
+  <div class="pair"><button class="toBook" type="button">図鑑</button><button id="home" type="button">はじめの画面へ</button></div>
 </dialog>
 <dialog id="book" aria-labelledby="bookTitle">
   <h1 id="bookTitle">図鑑</h1><p id="bookCount"></p>
@@ -149,11 +157,12 @@ function maskCells(mask, r, c) {
   return out;
 }
 
-function newGame(rnd = Math.random) {
+// floor 0: a single wall. floor 1, 2, ...: the dive, with more treasures and harder layers further down
+function newGame(rnd = Math.random, floor = 0) {
   const int = n => Math.floor(rnd() * n);
   const layers = Array(COLS * ROWS).fill(2);
   // two blob passes: soil(2) -> plate(4) -> rock(6)
-  for (const [count, radius] of [[5, 2.3], [5, 1.5]]) {
+  for (const [count, radius] of floor ? [[Math.min(8, floor + 1), 2.3], [Math.min(8, floor), 1.5]] : [[5, 2.3], [5, 1.5]]) {
     const raised = new Set();
     for (let i = 0; i < count; i++) {
       const y = int(ROWS), x = int(COLS);
@@ -176,10 +185,11 @@ function newGame(rnd = Math.random) {
     }
   };
   const draw = (pool, n) => { const p = [...pool]; return Array.from({ length: n }, () => p.splice(int(p.length), 1)[0]); };
-  const total = 3 + int(2), fossils = 1 + int(2);
+  const total = floor ? Math.min(5, 2 + Math.floor(floor / 3)) : 3 + int(2), fossils = 1 + int(2);
   const picked = [...draw(FOSSILS, fossils), ...draw(GEMS, total - fossils)];
   if (rnd() < RARE_CHANCE) picked[picked.length - 1] = RARES[int(RARES.length)];
   picked.forEach(d => place(d, false));
+  if (things.length < picked.length) return newGame(rnd, floor); // did not all fit: lay it out again
   for (let i = 0; i < 5; i++) place({ mask: STONES[int(STONES.length)] }, true);
   return { layers, owner, things, treasures: things.filter(t => !t.stone), wall: WALL, over: null };
 }
@@ -205,6 +215,8 @@ const LINES = {
   start4: '4つ埋まっているのだ！壁が崩れる前に、掘り出すのだ！',
   stone: '硬い石なのだ。ここは掘れないのだ。',
   danger: '壁が崩れそうなのだ！気をつけるのだ！',
+  dive: 'どこまで深く潜れるか、挑戦なのだ！',
+  deeper: 'もっと深く潜るのだ！',
   clear: '全部掘り出したのだ！すごいのだ！',
   collapse: '壁が崩れたのだ。もう一回、挑戦するのだ！',
 };
@@ -284,6 +296,7 @@ async function startMusic() {
 
 const $ = id => document.getElementById(id);
 const board = $('board');
+let floor = 0, oldBest = 0, goHome = false; // floor 0: a single wall
 let warned, game, tool = 'pick', cellEls, cursor = { r: 6, c: 4 };
 
 const svg = t => `<svg viewBox="0 0 ${t.mask[0].length * 10} ${t.mask.length * 10}" aria-hidden="true">${t.art}</svg>`;
@@ -291,7 +304,7 @@ const stoneArt = t => t.mask.map((row, y) => [...row].map((v, x) => v === '1'
   ? `<rect x="${x * 10 + .4}" y="${y * 10 + .4}" width="9.200" height="9.200" rx="2" fill="#5b5f66"/><path d="M${x * 10 + 2} ${y * 10 + 2.500}h5" stroke="#8b9098" stroke-width="1.400"/>` : '').join('')).join('');
 
 // Collection book: { treasure name: times found }, kept in this browser only.
-// github.io storage is shared with our other apps, so touch this key only
+// github.io storage is shared with our other apps, so touch only our two keys
 const BOOK_KEY = 'kaseki-zukan';
 const readBook = () => { try { return JSON.parse(localStorage.getItem(BOOK_KEY)) || {}; } catch { return {}; } };
 let book = readBook();
@@ -299,6 +312,14 @@ function record(found) {
   book = { ...book, ...readBook() }; // another tab may have added some
   for (const t of found) book[t.name] = (book[t.name] || 0) + 1;
   try { localStorage.setItem(BOOK_KEY, JSON.stringify(book)); } catch {} // storage off: the book lasts until the page closes
+}
+// Deepest floor reached in the dive
+const DEEP_KEY = 'kaseki-deep';
+const readBest = () => { try { return Number(localStorage.getItem(DEEP_KEY)) || 0; } catch { return 0; } };
+let best = readBest();
+function reach(floor) {
+  best = Math.max(best, readBest(), floor);
+  try { localStorage.setItem(DEEP_KEY, best); } catch {}
 }
 function showBook() {
   const all = [...GEMS, ...FOSSILS, ...RARES];
@@ -311,7 +332,9 @@ function showBook() {
 
 function start() {
   warned = { stone: false, danger: false };
-  game = newGame();
+  if (floor === 1) oldBest = Math.max(1, best);
+  if (floor) reach(floor);
+  game = newGame(Math.random, floor);
   board.className = '';
   board.replaceChildren();
   for (const t of game.things) {
@@ -329,10 +352,10 @@ function start() {
     return el;
   });
   render();
-  $('status').textContent = `${game.treasures.length}つ埋まっている。壁が崩れる前に掘り出そう`;
+  $('status').textContent = floor ? `地下${floor}階　${game.treasures.length}つ埋まっている` : `${game.treasures.length}つ埋まっている。壁が崩れる前に掘り出そう`;
 }
 
-const announce = () => { hush(); say(LINES['start' + game.treasures.length]); };
+const announce = () => { hush(); say(LINES[floor ? (floor === 1 ? 'dive' : 'deeper') : 'start' + game.treasures.length]); };
 
 function render() {
   game.layers.forEach((n, i) => { cellEls[i].className = 'cell l' + n; });
@@ -365,7 +388,7 @@ function strike(pos) {
   board.classList.add('shake');
   const got = game.treasures.filter(t => t.found).length;
   $('status').textContent = res.found.length ? `${res.found.map(t => t.name).join('と')}を掘り出した！`
-    : res.clank ? '硬い石だ。ここは掘れない' : `掘り出した数 ${got} / ${game.treasures.length}`;
+    : res.clank ? '硬い石だ。ここは掘れない' : `${floor ? `地下${floor}階　` : ''}掘り出した数 ${got} / ${game.treasures.length}`;
   if (game.over) {
     if (game.over === 'collapse') board.className = 'fall';
     setTimeout(showResult, 900);
@@ -374,9 +397,14 @@ function strike(pos) {
 
 function showResult() {
   const got = game.treasures.filter(t => t.found);
-  $('resultTitle').textContent = game.over === 'clear' ? '全部掘り出した！' : '壁が崩れた';
-  $('resultText').textContent = `${game.treasures.length}つのうち${got.length}つを発掘`;
+  const clear = game.over === 'clear';
+  $('resultTitle').textContent = (floor ? `地下${floor}階　` : '') + (clear ? '全部掘り出した！' : '壁が崩れた');
+  $('resultText').textContent = !floor || clear ? `${game.treasures.length}つのうち${got.length}つを発掘`
+    : floor > oldBest ? '最高記録を更新！' : `最高記録 地下${best}階`;
+  $('again').textContent = floor && clear ? `地下${floor + 1}階へ` : 'もう一回';
+  $('home').hidden = floor > 0 && clear; // leaving here would throw the dive away
   $('prizes').innerHTML = got.map(t => `<div class="prize">${svg(t)}${t.name}</div>`).join('');
+  $('prizes').classList.toggle('many', got.length > 4);
   $('result').showModal();
 }
 
@@ -419,15 +447,26 @@ for (const n of ['hammer', 'pick']) $(n).onclick = () => { setTool(n); play('tap
 $('mute').onclick = () => { muted = !muted; $('mute').setAttribute('aria-pressed', muted); if (master) master.gain.value = muted ? 0 : 0.8; };
 for (const type of ['pointerup', 'keydown', 'click']) document.addEventListener(type, wakeAudio, true);
 document.addEventListener('visibilitychange', () => { if (document.hidden) audio?.suspend(); else audio?.resume().catch(() => {}); });
+function showTitle() {
+  floor = 0;
+  $('best').textContent = best ? `最高記録 地下${best}階` : '';
+  $('title').showModal();
+}
 $('go').onclick = () => $('title').close();
-$('title').addEventListener('close', () => { play('tap'); announce(); });
+$('dive').onclick = () => { floor = 1; $('title').close(); };
+$('title').addEventListener('close', () => { start(); play('tap'); announce(); });
+$('home').onclick = () => { goHome = true; $('result').close(); };
 document.querySelectorAll('.toBook').forEach(b => { b.onclick = () => { play('tap'); showBook(); }; });
 $('bookClose').onclick = () => { play('tap'); $('book').close(); };
 $('again').onclick = () => $('result').close();
-$('result').addEventListener('close', () => { start(); play('tap'); announce(); }); // also covers Esc / back gesture
+$('result').addEventListener('close', () => {
+  if (goHome) { goHome = false; hush(); play('tap'); showTitle(); return; }
+  if (floor) floor = game.over === 'clear' ? floor + 1 : 1;
+  start(); play('tap'); announce();
+}); // also covers Esc / back gesture
 setTool('pick');
 start();
-$('title').showModal();
+showTitle();
 </script>
 <script src="kaseki-bgm.js"></script>
 </body>

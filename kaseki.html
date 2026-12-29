@@ -61,6 +61,14 @@ dialog p { margin: 0 0 14px; }
 .prize { width: 116px; font-size: 13px; }
 .prize svg { height: 76px; margin-bottom: 4px; padding: 6px; background: #4b2f1d; border-radius: 10px; }
 #again, #go { width: 100%; background: #a92f2b; font-size: 17px; }
+.toBook, #bookClose { width: 100%; background: #5d4630; font-size: 17px; }
+.toBook { margin-top: 10px; }
+#bookList { max-height: calc(100dvh - 230px); overflow-y: auto; overscroll-behavior: contain; margin-bottom: 14px; }
+#bookList h2 { font-size: 15px; margin: 0 0 8px; }
+.shelf { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 8px; margin-bottom: 16px; }
+.shelf .prize { width: auto; font-size: 12px; line-height: 1.35; }
+.prize.unknown svg { background: #b79f7c; }
+.prize.unknown svg * { fill: #6b5236; stroke: #6b5236; }
 @keyframes shine { 40% { transform: scale(1.15); filter: brightness(1.7) drop-shadow(0 0 10px #fff); } }
 @keyframes shake { 25% { transform: translate(-3px, 2px); } 75% { transform: translate(3px, -2px); } }
 @keyframes fall { to { transform: translateY(40px); filter: brightness(0); } }
@@ -83,12 +91,19 @@ dialog p { margin: 0 0 14px; }
 <dialog id="title" aria-labelledby="titleText">
   <h1 id="titleText">化石掘り</h1><p>音が出ます</p>
   <button id="go" type="button">掘りはじめる</button>
+  <button class="toBook" type="button">図鑑</button>
   <p id="credit">声 VOICEVOX:ずんだもん</p>
 </dialog>
 <dialog id="result" aria-labelledby="resultTitle">
   <h1 id="resultTitle"></h1><p id="resultText"></p>
   <div id="prizes"></div>
   <button id="again" type="button">もう一回</button>
+  <button class="toBook" type="button">図鑑</button>
+</dialog>
+<dialog id="book" aria-labelledby="bookTitle">
+  <h1 id="bookTitle">図鑑</h1><p id="bookCount"></p>
+  <div id="bookList" tabindex="0" role="group" aria-label="見つけた物の一覧"></div>
+  <button id="bookClose" type="button">閉じる</button>
 </dialog>
 <script src="kaseki-koe.js"></script>
 <script>
@@ -116,6 +131,13 @@ const FOSSILS = [
   { name: '魚の化石', mask: ['11101','11111','11101'], art: '<path d="M1 15C5 3 22 2 30 12l10 1 8-11v26l-8-11-10 1C22 28 5 27 1 15z" fill="#d6bd92"/><path d="M10 15h30M14 7v16M19 6v18M24 8v14M29 11v8" stroke="#77572f" stroke-width="1.6"/><circle cx="7" cy="12" r="1.8" fill="#4d2f15"/>' },
   { name: '恐竜の牙', mask: ['11','11','10'], art: '<path d="M2 4Q10 0 18 4c1 9-4 15-13 24C1 21 1 12 2 4z" fill="#f0e6cf"/><path d="M2 4Q10 0 18 4l-.5 5Q9 5 1.700 10z" fill="#a67a48"/>' },
 ];
+const RARES = [
+  { name: '黄金のアンモナイト', mask: FOSSILS[0].mask, art: FOSSILS[0].art.replaceAll('#d9b67c', '#ffd034').replaceAll('#80592c', '#a96300') + '<path d="M11 6l1.500 3.500L16 11l-3.500 1.500L11 16l-1.500-3.500L6 11l3.500-1.500z" fill="#fffbe0"/>' },
+  { name: '虹色ダイヤ', mask: ['111','111','010'], art: '<path d="M7 2h8v8H1z" fill="#ff7d8f"/><path d="M15 2h8l6 8H15z" fill="#b18cff"/><path d="M7 2h16l-3 8H10z" fill="#fff6fb"/><path d="M1 10h9l5 18z" fill="#ffc04d"/><path d="M10 10h5v18z" fill="#fff07a"/><path d="M15 10h5l-5 18z" fill="#7fe8a4"/><path d="M20 10h9L15 28z" fill="#5cb8ff"/>' },
+  { name: '虫入り琥珀', mask: ['11','11','11'], art: '<path d="M10 1c6 0 9 6 9 14s-3 14-9 14S1 23 1 15 4 1 10 1z" fill="#e88a14"/><path d="M10 3c5 0 7 5 7 11s-3 12-7 12-7-5-7-12S5 3 10 3z" fill="#ffb53d"/><path d="M6 9l3 4M14 9l-3 4M4.500 15.500h11M5.500 22l3.500-4M14.500 22L11 18M9 8L7.500 5.500M11 8l1.500-2.500" fill="none" stroke="#4a2508" stroke-width="1.200" stroke-linecap="round"/><circle cx="10" cy="9.500" r="2" fill="#4a2508"/><circle cx="10" cy="13.500" r="1.700" fill="#4a2508"/><ellipse cx="10" cy="19" rx="2.600" ry="3.800" fill="#4a2508"/>' },
+  { name: 'ティラノの頭', mask: ['1111','1111','0111'], art: '<path d="M2 9C8 3 20 1 30 2c6 1 9 5 9 11v9l-6 1-3 6H13l-2-4 14-2 1-4H4c-3-2-4-7-2-10z" fill="#efe2c4"/><path d="M5 19l1.500 4L8 19l1.500 4 1.500-4 1.500 4 1.500-4 1.500 4 1.500-4 1.500 4 1.500-4 1.500 3 1.500-3z" fill="#fffaf0" stroke="#a78c60" stroke-width=".7"/><circle cx="26" cy="9" r="3.400" fill="#4d2f15"/><path d="M13 9l6-2-1 6z" fill="#8b6a40"/><circle cx="6" cy="10" r="1.300" fill="#4d2f15"/><path d="M32 8q3 4 0 9" fill="none" stroke="#8b6a40" stroke-width="2"/>' },
+];
+const RARE_CHANCE = 0.2; // per wall; takes the place of one gem
 const STONES = [['11'], ['1','1'], ['111'], ['11','11'], ['10','11']];
 
 const at = (r, c) => r * COLS + c;
@@ -155,7 +177,9 @@ function newGame(rnd = Math.random) {
   };
   const draw = (pool, n) => { const p = [...pool]; return Array.from({ length: n }, () => p.splice(int(p.length), 1)[0]); };
   const total = 3 + int(2), fossils = 1 + int(2);
-  [...draw(FOSSILS, fossils), ...draw(GEMS, total - fossils)].forEach(d => place(d, false));
+  const picked = [...draw(FOSSILS, fossils), ...draw(GEMS, total - fossils)];
+  if (rnd() < RARE_CHANCE) picked[picked.length - 1] = RARES[int(RARES.length)];
+  picked.forEach(d => place(d, false));
   for (let i = 0; i < 5; i++) place({ mask: STONES[int(STONES.length)] }, true);
   return { layers, owner, things, treasures: things.filter(t => !t.stone), wall: WALL, over: null };
 }
@@ -266,6 +290,25 @@ const svg = t => `<svg viewBox="0 0 ${t.mask[0].length * 10} ${t.mask.length * 1
 const stoneArt = t => t.mask.map((row, y) => [...row].map((v, x) => v === '1'
   ? `<rect x="${x * 10 + .4}" y="${y * 10 + .4}" width="9.200" height="9.200" rx="2" fill="#5b5f66"/><path d="M${x * 10 + 2} ${y * 10 + 2.500}h5" stroke="#8b9098" stroke-width="1.400"/>` : '').join('')).join('');
 
+// Collection book: { treasure name: times found }, kept in this browser only.
+// github.io storage is shared with our other apps, so touch this key only
+const BOOK_KEY = 'kaseki-zukan';
+const readBook = () => { try { return JSON.parse(localStorage.getItem(BOOK_KEY)) || {}; } catch { return {}; } };
+let book = readBook();
+function record(found) {
+  book = { ...book, ...readBook() }; // another tab may have added some
+  for (const t of found) book[t.name] = (book[t.name] || 0) + 1;
+  try { localStorage.setItem(BOOK_KEY, JSON.stringify(book)); } catch {} // storage off: the book lasts until the page closes
+}
+function showBook() {
+  const all = [...GEMS, ...FOSSILS, ...RARES];
+  $('bookCount').textContent = `${all.filter(t => book[t.name]).length} / ${all.length}種類`;
+  $('bookList').innerHTML = [['宝石', GEMS], ['化石', FOSSILS], ['レア物', RARES]].map(([title, list]) => `<h2>${title}</h2><div class="shelf">${
+    list.map(t => book[t.name] ? `<div class="prize">${svg(t)}${t.name}<br>${book[t.name]}個</div>` : `<div class="prize unknown">${svg(t)}？？？</div>`).join('')}</div>`).join('');
+  $('book').showModal();
+  $('bookList').scrollTop = 0;
+}
+
 function start() {
   warned = { stone: false, danger: false };
   game = newGame();
@@ -306,7 +349,7 @@ function strike(pos) {
   const res = hit(game, pos.r, pos.c, tool);
   if (!res) return;
   play(res.clank ? 'clank' : tool);
-  if (res.found.length) play('found');
+  if (res.found.length) { play('found'); record(res.found); }
   res.found.forEach(t => say(foundLine(t.name)));
   // said once per wall; if the voice is busy, the next blow tries again
   if (!game.over && !res.found.length && !busy()) {
@@ -378,6 +421,8 @@ for (const type of ['pointerup', 'keydown', 'click']) document.addEventListener(
 document.addEventListener('visibilitychange', () => { if (document.hidden) audio?.suspend(); else audio?.resume().catch(() => {}); });
 $('go').onclick = () => $('title').close();
 $('title').addEventListener('close', () => { play('tap'); announce(); });
+document.querySelectorAll('.toBook').forEach(b => { b.onclick = () => { play('tap'); showBook(); }; });
+$('bookClose').onclick = () => { play('tap'); $('book').close(); };
 $('again').onclick = () => $('result').close();
 $('result').addEventListener('close', () => { start(); play('tap'); announce(); }); // also covers Esc / back gesture
 setTool('pick');

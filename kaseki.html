@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="ja" class="touch">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -42,6 +42,7 @@ body {
 #tools { display: flex; gap: 12px; width: calc(var(--cell) * 9 + 16px); }
 button { font: inherit; font-weight: 700; color: #fff; border: 3px solid transparent; border-radius: 12px; min-height: 64px; cursor: pointer; touch-action: manipulation; }
 button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.touch :focus-visible { outline: none !important; } /* the ring is for keyboards */
 #tools button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; opacity: .6; }
 #tools button[aria-pressed=true] { opacity: 1; border-color: #ffe27a; }
 #tools svg { width: 34px; height: 34px; }
@@ -70,7 +71,7 @@ dialog p { margin: 0 0 14px; }
 .toBook, #home { margin-top: 10px; }
 .pair { display: flex; gap: 10px; }
 .pair button { font-size: 14px; padding: 0 4px; }
-#bookList { max-height: calc(100dvh - 230px); overflow-y: auto; overscroll-behavior: contain; margin-bottom: 14px; }
+#bookList { max-height: calc(100dvh - 230px - 2 * max(env(safe-area-inset-top), env(safe-area-inset-bottom))); overflow-y: auto; overscroll-behavior: contain; margin-bottom: 14px; }
 #bookList h2 { font-size: 15px; margin: 0 0 8px; }
 .shelf { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 8px; margin-bottom: 16px; }
 .shelf .prize { width: auto; font-size: 12px; line-height: 1.35; }
@@ -445,6 +446,8 @@ board.addEventListener('keydown', e => {
 });
 for (const n of ['hammer', 'pick']) $(n).onclick = () => { setTool(n); play('tap'); };
 $('mute').onclick = () => { muted = !muted; $('mute').setAttribute('aria-pressed', muted); if (master) master.gain.value = muted ? 0 : 0.8; };
+document.addEventListener('pointerdown', () => document.documentElement.classList.add('touch'), true);
+document.addEventListener('keydown', () => document.documentElement.classList.remove('touch'), true);
 for (const type of ['pointerup', 'keydown', 'click']) document.addEventListener(type, wakeAudio, true);
 document.addEventListener('visibilitychange', () => { if (document.hidden) audio?.suspend(); else audio?.resume().catch(() => {}); });
 function showTitle() {

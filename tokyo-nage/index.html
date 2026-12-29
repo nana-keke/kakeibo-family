@@ -52,6 +52,9 @@ dialog #places button { margin: 0; min-height: 48px; border-radius: 12px; }
 dialog button:focus-visible { outline: 3px solid #17202a; outline-offset: 2px; }
 #reset { position: fixed; right: calc(12px + env(safe-area-inset-right)); top: calc(12px + env(safe-area-inset-top)); min-height: 48px; padding: 0 20px; border: 0; border-radius: 24px; background: #fff; box-shadow: 0 2px 10px #0004; cursor: pointer; }
 #reset:focus-visible { outline: 3px solid #d7263d; outline-offset: 2px; }
+#wards { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+#wards span { position: absolute; left: 0; top: 0; color: #fff; font-size: 16px; font-weight: 700; white-space: nowrap; text-shadow: 0 0 3px #17202a, 0 0 3px #17202a, 0 1px 5px #17202a; }
+#wards span[hidden] { display: none; }
 #credit { position: fixed; left: 8px; max-width: calc(100% - 28px); padding: 2px 6px; border-radius: 4px; background: #fffb; bottom: calc(6px + env(safe-area-inset-bottom)); margin: 0; font-size: 11px; font-weight: 400; pointer-events: none; }
 #message { position: fixed; left: 16px; right: 16px; top: 45%; margin: 0; text-align: center; pointer-events: none; }
 #fps { position: fixed; left: 12px; top: calc(150px + env(safe-area-inset-top)); padding: 4px 8px; background: #fffc; font-size: 13px; pointer-events: none; }
@@ -59,6 +62,7 @@ dialog button:focus-visible { outline: 3px solid #17202a; outline-offset: 2px; }
 <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }</script>
 </head>
 <body>
+<div id="wards" hidden></div>
 <p id="message">街を読み込み中…</p>
 <button id="reset" type="button">街を戻す</button>
 <button id="ranking" type="button">ランキング</button>
@@ -316,10 +320,10 @@ function letGo(g, vx, vz) {  // vx, vz: speed of the hand
   g.events.push({ type: 'thrown', size: Math.cbrt(b.vol) });
   const base = b.vol;
   if (g.power >= 1) { b.size = giant(b); b.vol *= b.size ** 3; g.power = 0; }
-  const speed = Math.hypot(vx, vz), fast = 230 - Math.min(90, Math.cbrt(base) * .9), thrown = speed > 40;
+  const speed = Math.hypot(vx, vz), fast = 350 - Math.min(130, Math.cbrt(base) * 1.3), thrown = speed > 40;
   place(b, 0, b.h / 2, 0, b); // b.x, b.y, b.z are free once it has left the ground
-  Object.assign(b, { state: 'fly', px: b.x, py: b.y, pz: b.z, ly: b.h / 2, vy: thrown ? 8 : -40 });
-  const v = thrown ? Math.min(fast, Math.max(90, speed)) / speed : 0;
+  Object.assign(b, { state: 'fly', px: b.x, py: b.y, pz: b.z, ly: b.h / 2, vy: thrown ? 14 : -40 });
+  const v = thrown ? Math.min(fast, Math.max(130, speed)) / speed : 0;
   b.vx = vx * v; b.vz = vz * v;
   if (thrown) { b.ax = vz / speed; b.az = -vx / speed; b.ang = -Math.abs(b.ang); b.spin = 90 / (Math.max(b.h, b.wide / 2) * b.size + 25); } // a long bridge turns slowly, or its ends would fly for miles
   if (b.skill === 'dozer') b.ang = b.spin = 0;
@@ -327,9 +331,9 @@ function letGo(g, vx, vz) {  // vx, vz: speed of the hand
   if (b.skill === 'ball') { b.vx *= .55; b.vz *= .55; b.hops = 0; }
   if (b.skill === 'tree') { if (thrown) { b.ax = vz / speed; b.az = -vx / speed; } b.ang = b.spin = b.vx = b.vz = 0; b.vy = -60; }
   if (b.skill === 'boomerang') { b.turn = thrown ? 0 : 9; if (thrown) { b.ang = Math.abs(b.ang); b.spin = b.vy = 0; } } // just dropped, it falls like any other
-  if (b.skill === 'meteor') { const d = thrown ? Math.min(420, speed * 1.6) / speed : 0; Object.assign(b, { sky: 1, toX: b.px + vx * d, toZ: b.pz + vz * d, vx: 0, vz: 0, vy: 60, ang: 0, spin: 0 }); }
+  if (b.skill === 'meteor') { const d = thrown ? Math.min(600, speed * 1.6) / speed : 0; Object.assign(b, { sky: 1, toX: b.px + vx * d, toZ: b.pz + vz * d, vx: 0, vz: 0, vy: 60, ang: 0, spin: 0 }); }
   if (b.skill === 'tornado') { const v = thrown ? 80 / speed : 0; Object.assign(b, { life: 6, vx: vx * v, vz: vz * v, vy: -60, ang: .2, spin: 0 }); }
-  if (b.skill === 'frisbee') { b.hops = thrown ? 10 : 0; b.life = 7; if (thrown) { b.ang = .1; b.spin = b.vy = 0; b.vx = vx / speed * 230; b.vz = vz / speed * 230; } } // just dropped, it falls like any other
+  if (b.skill === 'frisbee') { b.hops = thrown ? 10 : 0; b.life = 7; if (thrown) { b.ang = .1; b.spin = b.vy = 0; b.vx = vx / speed * 300; b.vz = vz / speed * 300; } } // just dropped, it falls like any other
   if (b.skill === 'rocket') { b.life = thrown ? 6 : 0; if (thrown) { b.ang = Math.abs(b.ang); b.spin = b.vy = 0; b.vx = vx / speed * 60; b.vz = vz / speed * 60; b.goal = ahead(g, b)?.i; } }
   if (b.skill === 'hole') { b.life = 5; b.spin *= .3; }
   if (b.skill === 'sweep') { if (thrown) { b.ax = vz / speed; b.az = -vx / speed; } b.turn = b.ang = b.spin = b.vx = b.vz = 0; b.vy = -60; }
@@ -531,7 +535,7 @@ function onward(g, b) {  // it hit something high: off to the biggest one not to
   b.turned = g.tick; b.hops--;
   if (!best) return;
   const x = best.x - b.px, z = best.z - b.pz, d = Math.hypot(x, z);
-  b.vx = x / d * 230; b.vz = z / d * 230;
+  b.vx = x / d * 300; b.vz = z / d * 300;
 }
 function ahead(g, b) {  // the highest building in front of the rocket
   const v = Math.hypot(b.vx, b.vz); let best = null;
@@ -767,7 +771,7 @@ document.body.prepend(canvas3d.domElement);
 canvas3d.shadowMap.enabled = true;
 canvas3d.shadowMap.type = THREE.PCFSoftShadowMap;
 canvas3d.shadowMap.autoUpdate = false; // redrawn only when something moved
-const SKY = 0xb7cfda, FILES = 'tokyo/', VERSION = 1; // raise the number whenever the files in tokyo/ change: browsers keep the old ones
+const SKY = 0xb7cfda, FILES = 'tokyo/', VERSION = 2; // raise the number whenever the files in tokyo/ change: browsers keep the old ones
 async function fetchFile(name) {  // they are gzipped: a web server would send them as they are
   const answer = await fetch(`${FILES}${name}.bin?v=${VERSION}`);
   if (!answer.ok) throw new Error(`${name}: ${answer.status}`);
@@ -892,12 +896,13 @@ function reset(b) {  // drawn as it was built
 }
 
 // Further out: the bare land, and one box for every tall building
+const LOW = 5; // the bare land lies a little lower than the tiles, or it would show through
 let land;
 {
   const { nx, nz, x0, z0, step } = world.land, W = Math.floor((nx - 1) / 4), H = Math.floor((nz - 1) / 4), shape = new THREE.PlaneGeometry(1, 1, W, H).rotateX(-Math.PI / 2), p = shape.attributes.position;
   for (let k = 0; k <= H; k++) for (let i = 0; i <= W; i++) {
-    const x = x0 + i * step * 4, z = z0 + k * step * 4, out = (v, n) => v === 0 ? -40000 : v === n ? 40000 : 0;
-    p.setXYZ(k * (W + 1) + i, x + out(i, W), landAt(world.land, x, z) - 5, z + out(k, H));
+    const x = x0 + i * step * 4, z = z0 + k * step * 4;
+    p.setXYZ(k * (W + 1) + i, x, landAt(world.land, x, z) - LOW, z);
   }
   shape.computeVertexNormals();
   const at = shape.attributes.uv;
@@ -905,21 +910,73 @@ let land;
   land = new THREE.Mesh(shape, new THREE.MeshLambertMaterial({ color: 0x9b9d96 }));
   land.frustumCulled = false; scene.add(land);
 }
+// Where the map ends there is only scenery: one quarter of plain houses, again and again, mirrored so that its roads meet, and the sea
+const rim = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ color: 0x9b9d96 }));
+{
+  const { nx, nz, x0, z0, step } = world.land, W = Math.floor((nx - 1) / 4), H = Math.floor((nz - 1) / 4), FAR = 40000, pos = [], index = [], row = W + 3;
+  const line = (n, from) => Array.from({ length: n + 3 }, (_, j) => j === 0 ? from - FAR : j === n + 2 ? from + n * step * 4 + FAR : from + (j - 1) * step * 4), xs = line(W, x0), zs = line(H, z0);
+  for (const z of zs) for (const x of xs) pos.push(x, landAt(world.land, x, z) - LOW, z);
+  for (let k = 0; k < H + 2; k++) for (let i = 0; i < W + 2; i++) if (!i || !k || i > W || k > H) { const a = k * row + i; index.push(a, a + row, a + 1, a + 1, a + row, a + row + 1); }
+  rim.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); rim.geometry.setIndex(index); rim.geometry.computeVertexNormals();
+  rim.frustumCulled = false; scene.add(rim);
+}
+let quarter = null; // { patch, sea, isle, wards, houses, own }, once read
+const inRing = (ring, x, z) => { let odd = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [ax, az] = ring[i], [bx, bz] = ring[j]; if ((az > z) !== (bz > z) && x < (bx - ax) * (z - az) / (bz - az) + ax) odd = !odd; } return odd; };
+const wet = (x, z) => inRing(quarter.sea, x, z) && !inRing(quarter.isle, x, z);
+function housesOf(i, k, low, high, out) {  // those of a tile outside the map, as addFar wants them
+  const { i: pi, k: pk, n } = quarter.patch, u = ((i - pi) % (2 * n) + 2 * n) % (2 * n), v = ((k - pk) % (2 * n) + 2 * n) % (2 * n), fx = u >= n, fz = v >= n, si = pi + (fx ? 2 * n - 1 - u : u), sk = pk + (fz ? 2 * n - 1 - v : v), f = quarter.houses;
+  for (const j of quarter.of.get(tileKey(si, sk)) || []) {
+    const h = f[j + 5]; if (h < low || h >= high) continue;
+    const dx = f[j + 2] - (si + .5) * TILE, dz = f[j + 3] - (sk + .5) * TILE, x = (i + .5) * TILE + (fx ? -dx : dx), z = (k + .5) * TILE + (fz ? -dz : dz);
+    if (!wet(x, z)) out.push(i, k, x, z, landAt(world.land, x, z) - LOW, h, f[j + 6], f[j + 7], fx === fz ? f[j + 8] : -f[j + 8], f[j + 9], 0);
+  }
+}
+function showAround(buffer, picture) {
+  const { head, parts: [houses, own] } = unpack(buffer);
+  quarter = { ...head, houses, own, of: new Map() };
+  for (let j = 0; j < houses.length; j += 11) { const key = tileKey(houses[j], houses[j + 1]); (quarter.of.get(key) || quarter.of.set(key, []).get(key)).push(j); }
+  const { i, k, n } = head.patch, side = n * TILE, p = rim.geometry.attributes.position, uv = new Float32Array(p.count * 2);
+  for (let j = 0; j < p.count; j++) { uv[j * 2] = (p.getX(j) - i * TILE) / side; uv[j * 2 + 1] = 1 - (p.getZ(j) - k * TILE) / side; }
+  rim.geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  picture.wrapS = picture.wrapT = THREE.MirroredRepeatWrapping; picture.colorSpace = THREE.SRGBColorSpace; picture.anisotropy = 8;
+  rim.material.map = picture; rim.material.color.set(0xffffff); rim.material.needsUpdate = true;
+  const shape = new THREE.Shape(head.sea.map(([x, z]) => new THREE.Vector2(x, -z))); shape.holes.push(new THREE.Path(head.isle.map(([x, z]) => new THREE.Vector2(x, -z))));
+  const sea = new THREE.Mesh(new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x5d8fae, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  sea.position.y = SEA; scene.add(sea);
+  const tall = [], middle = [], near = 10; // tiles around the map that get houses; beyond, the picture does
+  const { x0, z0, nx, nz, step } = world.land;
+  for (let a = Math.floor(x0 / TILE) - near; a < (x0 + nx * step) / TILE + near; a++) for (let b = Math.floor(z0 / TILE) - near; b < (z0 + nz * step) / TILE + near; b++) if (!world.exists.has(tileKey(a, b))) { housesOf(a, b, 35, 999, tall); housesOf(a, b, 18, 35, middle); }
+  addFar(tall, PALE); return addFar(middle, PALE);
+}
+// The low houses out there, only near the camera
+let suburb = null, suburbAt = '';
+function loadSuburb() {
+  if (!quarter) return;
+  const x = view.x - Math.sin(view.yaw) * 300, z = view.z - Math.cos(view.yaw) * 300, ci = Math.floor(x / TILE), ck = Math.floor(z / TILE), at = ci + ' ' + ck;
+  if (at === suburbAt) return;
+  suburbAt = at;
+  const list = [];
+  for (let i = ci - 5; i <= ci + 5; i++) for (let k = ck - 5; k <= ck + 5; k++) if (Math.hypot(i - ci, k - ck) < 5.5 && !world.exists.has(tileKey(i, k))) housesOf(i, k, 0, 35, list);
+  if (suburb) { scene.remove(suburb); suburb.traverse((m) => m.dispose?.()); suburb = null; }
+  if (list.length) suburb = addFar(list, PALE, false);
+}
 const farOf = new Map(), farAt = [];
 const farPaint = new THREE.MeshLambertMaterial(), cube = new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0);
 const spires = new THREE.InstancedMesh(new THREE.ConeGeometry(.6, 1, 4).rotateY(Math.PI / 4).translate(0, .5, 0), farPaint, 4);
 spires.count = 0; spires.frustumCulled = false; scene.add(spires);
 cube.setIndex([...cube.index.array].filter((_, j) => j < 18 || j >= 24)); // nobody sees the underside
-function addFar(f) {  // in blocks of 2 km, so that those out of sight cost nothing
+const PALE = new THREE.Color(SKY), SEA = -1.5; // scenery is a little hazier than the city
+function addFar(f, haze, hide = true) {  // in blocks of 2 km, so that those out of sight cost nothing
   const blocks = new Map(), group = new THREE.Group(), turn = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
   for (let j = 0; j < f.length; j += 11) { const n = f[j + 10] ? 'spire' : Math.floor(f[j] / 8) + ' ' + Math.floor(f[j + 1] / 8); (blocks.get(n) || blocks.set(n, []).get(n)).push(j); }
   for (const [name, list] of blocks) {
     const mesh = name === 'spire' ? spires : new THREE.InstancedMesh(cube, farPaint, list.length);
     list.forEach((j, id) => {
-      const [i, k, x, z, y, h, w, d, a, c] = f.subarray(j, j + 10), key = tileKey(i, k), color = new THREE.Color().setRGB((c >> 11 & 31) / 31, (c >> 5 & 63) / 63, (c & 31) / 31, THREE.SRGBColorSpace).multiplyScalar(.9);
+      const [i, k, x, z, y, h, w, d, a, c] = f.slice(j, j + 10), key = tileKey(i, k), color = new THREE.Color().setRGB((c >> 11 & 31) / 31, (c >> 5 & 63) / 63, (c & 31) / 31, THREE.SRGBColorSpace).multiplyScalar(.9);
+      if (haze) color.lerp(haze, .22);
       const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), turn.setFromAxisAngle(Y, -a * Math.PI / 180), new THREE.Vector3(w, h, d));
       mesh.setMatrixAt(id, m); mesh.setColorAt(id, color);
-      (farOf.get(key) || farOf.set(key, []).get(key)).push({ mesh, id, m });
+      if (hide) (farOf.get(key) || farOf.set(key, []).get(key)).push({ mesh, id, m });
     });
     mesh.count = list.length;
     if (mesh !== spires) { mesh.computeBoundingSphere(); group.add(mesh); }
@@ -930,14 +987,17 @@ function addFar(f) {  // in blocks of 2 km, so that those out of sight cost noth
 addFar(world.far);
 const NOTHING = new THREE.Matrix4().makeScale(0, 0, 0);
 // What only the view from far above needs comes later: the ground with all roofs as one picture, and boxes for the middle-sized buildings
-let lower = null, asked = false;
+let borders = null, lower = null, asked = false;
 async function loadAbove() {
   asked = true;
   try {
-    const [f, picture] = await Promise.all([fetchFile('skyline'), new THREE.TextureLoader().loadAsync(`${FILES}overview.webp?v=${VERSION}`)]);
+    const image = (name) => new THREE.TextureLoader().loadAsync(`${FILES}${name}.webp?v=${VERSION}`), [f, picture, around, quarterPicture, lines] = await Promise.all([fetchFile('skyline'), image('overview'), fetchFile('around'), image('around'), image('borders')]);
     picture.colorSpace = THREE.SRGBColorSpace; picture.anisotropy = 8;
     land.material.map = picture; land.material.color.set(0xffffff); land.material.needsUpdate = true;
     lower = addFar(new Int16Array(f)); lower.visible = view.far > NEAR;
+    lower.add(showAround(around, quarterPicture));
+    lines.colorSpace = THREE.SRGBColorSpace; lines.anisotropy = 8;
+    borders = new THREE.Mesh(land.geometry, new THREE.MeshBasicMaterial({ map: lines, transparent: true, opacity: .8, depthTest: false, depthWrite: false })); borders.renderOrder = 8; borders.visible = false; scene.add(borders); // over the buildings
     for (const key of drawn.keys()) skyline(key, false);
   } catch { setTimeout(() => { asked = false; }, 5000); }
 }
@@ -1052,6 +1112,27 @@ addEventListener('resize', resize);
 resize();
 
 // ----- fingers and mouse
+// The names of the wards, seen from far above. Each one stands in the middle of what is on the screen of its ward
+const tags = new Map(), WARDS = 1800;
+function nameWards() {
+  const on = !!quarter && view.far > WARDS && !film;
+  $('wards').hidden = !on; if (borders) borders.visible = on;
+  if (!on) return;
+  const sum = quarter.wards.map(() => [0, 0, 0]), { own } = quarter;
+  for (let j = 0; j < own.length; j += 3) {
+    const x = (own[j] + .5) * TILE, z = (own[j + 1] + .5) * TILE; A.set(x, 20, z).project(camera);
+    if (A.z < 1 && Math.abs(A.x) < .88 && A.y < .72 && A.y > -.85) { const s = sum[own[j + 2]]; s[0] += x; s[1] += z; s[2]++; }
+  }
+  quarter.wards.forEach((name, n) => {
+    let tag = tags.get(name); const [x, z, count] = sum[n];
+    if (!tag) { tag = document.createElement('span'); tag.textContent = name; $('wards').append(tag); tags.set(name, tag); }
+    tag.hidden = count < 4;
+    if (tag.hidden) return;
+    A.set(x / count, 20, z / count).project(camera);
+    tag.style.transform = `translate(${((A.x + 1) / 2 * innerWidth).toFixed(1)}px, ${((1 - A.y) / 2 * innerHeight).toFixed(1)}px) translate(-50%, -50%)`;
+  });
+}
+
 const ray = new THREE.Raycaster(), spot = new THREE.Vector3(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 function lookFrom(x, y) { ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), camera); }
 function onPlane(x, y, height) { lookFrom(x, y); plane.constant = -height; return ray.ray.intersectPlane(plane, spot); }
@@ -1126,7 +1207,7 @@ function lift(e, taken) {
       const a = trail[0], b = trail[trail.length - 1], s = a && b && (b.t - a.t) / 1000;
       const still = !b || e.timeStamp - b.t > 90; // the finger stopped before it left
       // the hand crosses the city far faster than a building should: scale it down
-      letGo(game, still || !s ? 0 : (b.x - a.x) / s * .25, still || !s ? 0 : (b.z - a.z) / s * .25);
+      letGo(game, still || !s ? 0 : (b.x - a.x) / s * .4, still || !s ? 0 : (b.z - a.z) / s * .4);
     }
     mode = '';
   }
@@ -1528,7 +1609,7 @@ function loop(now) {
   before = now;
   if (film) runFilm(dt); else if (!$('ask').open && !$('map').open) owed += dt * (slow > 0 ? .25 : 1); // the clock waits for the answer
   slow -= dt;
-  loadTiles(now);
+  loadTiles(now); loadSuburb(); nameWards();
   if (!film) for (; owed >= 1 / 60; owed -= 1 / 60) step(game, 1 / 60);
   draw(dt);
   board();

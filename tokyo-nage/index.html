@@ -109,7 +109,7 @@ const HOPS = 5, HOP = 60; // how often the ball lands, and how far each landing 
 const RATES = { hammer: 5, dozer: 5, spear: 5, tree: 5, meteor: 5, tornado: 2, frisbee: 2, rocket: 5, shot: 2, hole: 1, sweep: .7 }, GIANT_SKILL = 2; // most of these are bigger than nearly everything: without a fixed rate, using them would always lose points. Those that flatten the most, also as giants, need less
 const WAVE = 120;     // how far the shock wave of the hammer reaches
 const THUD = 75;      // and that of any other giant
-const FULL = 30;      // buildings to knock down before the next one grabbed turns giant
+const FULL = 100;     // buildings to knock down before the next one grabbed turns giant
 const IMPACT = { hammer: WAVE, meteor: CRATER, rocket: BLAST };
 const giant = (b) => Math.max(2, Math.min(4, 120 / Math.max(b.h, b.wide))); // times its size: ordinary ones grow the most
 const TONS = .3;      // a building weighs about this much per cubic metre of its outline
@@ -1111,6 +1111,31 @@ function resize() {
 addEventListener('resize', resize);
 resize();
 
+// The frame around the city: inside it buildings can be grabbed and thrown, outside there is only scenery
+const fence = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { wide: { value: 2 } },
+  vertexShader: 'attribute vec2 push; uniform float wide; void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position + vec3(push.x, 0., push.y) * wide, 1.); }',
+  fragmentShader: 'void main() { gl_FragColor = vec4(.58, .014, .042, 1.);\n#include <colorspace_fragment>\n}' }));
+{
+  const pos = [], push = [], index = [], PARTS = 8;
+  for (const key of world.exists) {
+    const i = key % 128 - 64, k = Math.floor(key / 128) - 64; // tileKey, backwards
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!world.exists.has(tileKey(i + dx, k + dz))) {
+      const mx = (i + .5 + dx / 2) * TILE, mz = (k + .5 + dz / 2) * TILE;
+      for (let j = 0; j <= PARTS; j++) {
+        const t = (j / PARTS - .5) * TILE, x = mx + Math.abs(dz) * t, z = mz + Math.abs(dx) * t, y = landAt(world.land, x, z) + 1.5, end = j === 0 ? -1 : j === PARTS ? 1 : 0; // the ends reach a little further, so that corners close
+        for (const side of [-1, 1]) { pos.push(x, y, z); push.push(dx * side + Math.abs(dz) * end, dz * side + Math.abs(dx) * end); }
+        if (j) { const a = pos.length / 3 - 4; index.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
+      }
+    }
+  }
+  fence.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); fence.geometry.setAttribute('push', new THREE.Float32BufferAttribute(push, 2)); fence.geometry.setIndex(index);
+  fence.frustumCulled = false; fence.renderOrder = 9; scene.add(fence);
+}
+function drawFence() {  // about as thick on the screen from any height; from far above no building hides it
+  fence.material.uniforms.wide.value = Math.max(1.5, view.far * .0025);
+  fence.material.depthTest = view.far <= WARDS;
+}
+
 // ----- fingers and mouse
 // The names of the wards, seen from far above. Each one stands in the middle of what is on the screen of its ward
 const tags = new Map(), WARDS = 1800;
@@ -1609,7 +1634,7 @@ function loop(now) {
   before = now;
   if (film) runFilm(dt); else if (!$('ask').open && !$('map').open) owed += dt * (slow > 0 ? .25 : 1); // the clock waits for the answer
   slow -= dt;
-  loadTiles(now); loadSuburb(); nameWards();
+  loadTiles(now); loadSuburb(); nameWards(); drawFence();
   if (!film) for (; owed >= 1 / 60; owed -= 1 / 60) step(game, 1 / 60);
   draw(dt);
   board();

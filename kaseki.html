@@ -16,7 +16,14 @@ body {
   user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
 #top { width: calc(var(--cell) * 9 + 16px); height: 58px; }
-#status { font-size: 14px; line-height: 22px; height: 22px; text-align: center; white-space: nowrap; }
+#info { display: flex; gap: 8px; height: 24px; line-height: 24px; white-space: nowrap; }
+#left { flex: none; font-size: 17px; color: #ffe27a; }
+#status { flex: 1; min-width: 0; font-size: 14px; text-align: right; overflow: hidden; text-overflow: ellipsis; }
+.rank { display: inline-block; min-width: 20px; padding: 0 5px; border-radius: 6px; font-size: 12px; line-height: 18px; font-weight: 700; text-align: center; color: #fff; background: #75654f; }
+.rank.B { background: #2f7a4c; }
+.rank.A { background: #2f4f9e; }
+.rank.S { background: #a92f2b; }
+.rank.SS { color: #3a2a1c; background: linear-gradient(120deg, #ffc93c, #fff3b0 50%, #ffb52e); }
 #wall { display: block; width: 100%; height: 34px; background: #8a6a44; border-radius: 6px; }
 #crack { fill: none; stroke: #1c120a; stroke-width: 5; stroke-linejoin: round; stroke-dasharray: 100; stroke-dashoffset: 100; transition: stroke-dashoffset .15s; }
 #board {
@@ -74,7 +81,7 @@ dialog p { margin: 0 0 14px; }
 #bookList { max-height: calc(100dvh - 230px - 2 * max(env(safe-area-inset-top), env(safe-area-inset-bottom))); overflow-y: auto; overscroll-behavior: contain; margin-bottom: 14px; }
 #bookList h2 { font-size: 15px; margin: 0 0 8px; }
 .shelf { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 8px; margin-bottom: 16px; }
-.shelf .prize { width: auto; font-size: 12px; line-height: 1.35; }
+.shelf .prize { width: auto; min-width: 0; font-size: 12px; line-height: 1.45; content-visibility: auto; contain-intrinsic-size: auto 118px; }
 .prize.unknown svg { background: #b79f7c; }
 .prize.unknown svg * { fill: #6b5236; stroke: #6b5236; }
 @keyframes shine { 40% { transform: scale(1.15); filter: brightness(1.7) drop-shadow(0 0 10px #fff); } }
@@ -85,7 +92,7 @@ dialog p { margin: 0 0 14px; }
 </head>
 <body>
 <div id="top">
-  <div id="status" role="status"></div>
+  <div id="info"><b id="left"></b><div id="status" role="status"></div></div>
   <svg id="wall" viewBox="0 0 300 34" preserveAspectRatio="none" role="img" aria-label="壁のヒビ">
     <path id="crack" pathLength="100" d="M300 14L282 24 262 9 243 25 222 11 204 23 183 8 163 26 141 12 122 24 101 9 82 25 61 11 41 23 20 9 0 20"/>
   </svg>
@@ -114,7 +121,7 @@ dialog p { margin: 0 0 14px; }
   <div id="bookList" tabindex="0" role="group" aria-label="見つけた物の一覧"></div>
   <button id="bookClose" type="button">閉じる</button>
 </dialog>
-<script src="kaseki-koe.js"></script>
+<script src="kaseki-koe.js" async></script>
 <script>
 // === LOGIC (no DOM; test.js runs this part in Node) ===
 const COLS = 9, ROWS = 12, WALL = 50;
@@ -123,30 +130,388 @@ const TOOLS = {
   hammer: { cost: 2, dig: [[0,0,2],[-1,0,2],[1,0,2],[0,-1,2],[0,1,2],[-1,-1,1],[-1,1,1],[1,-1,1],[1,1,1]] },
   pick: { cost: 1, dig: [[0,0,2],[-1,0,1],[1,0,1],[0,-1,1],[0,1,1]] },
 };
-// mask: cells the thing occupies. art: SVG, 10 units per cell
-const GEMS = [
-  { name: 'ルビー', mask: ['11','11'], art: '<path d="M6 2h8l4 5-1 7-7 4-7-4-1-7z" fill="#d81e4a"/><path d="M6 2h8l-1 5H7z" fill="#ff9db3"/><path d="M7 7h6l2 5-5 6-5-6z" fill="#f04a70"/>' },
-  { name: 'トパーズ', mask: ['11','11'], art: '<path d="M10 1l8 9-8 9-8-9z" fill="#e79a12"/><path d="M10 1l4 9h-8z" fill="#ffe08a"/><path d="M6 10h8l-4 9z" fill="#f8bd3c"/>' },
-  { name: 'サファイア', mask: ['111','111'], art: '<path d="M8 2h14l6 8-6 8H8l-6-8z" fill="#1b55c4"/><path d="M8 2h14l-3 4h-8z" fill="#9cc4ff"/><path d="M11 6h8l3 4-3 4h-8l-3-4z" fill="#4a8af0"/>' },
-  { name: 'エメラルド', mask: ['11','11','11'], art: '<path d="M6 2h8l4 4v18l-4 4H6l-4-4V6z" fill="#0c8a55"/><path d="M6 2h8l-2 5H8z" fill="#a4f0cb"/><path d="M8 7h4l2 2v12l-2 2H8l-2-2V9z" fill="#36c486"/>' },
-  { name: 'ダイヤモンド', mask: ['111','111','010'], art: '<path d="M7 2h16l6 8-14 18L1 10z" fill="#8fd6ea"/><path d="M7 2h16l-3 8H10z" fill="#f2fdff"/><path d="M10 10h10l-5 18z" fill="#c9f1fa"/>' },
-  { name: 'アメジスト', mask: ['010','111','111'], art: '<path d="M2 28l1-14 5-3 4 4v13z" fill="#7a3fb8"/><path d="M28 28l-1-14-5-3-4 4v13z" fill="#8d50cc"/><path d="M10 28V7l5-6 5 6v21z" fill="#a76be4"/><path d="M10 7l5-6v27h-5z" fill="#d3aefb"/>' },
-];
-const FOSSILS = [
-  { name: 'アンモナイト', mask: ['0110','1111','1111','0110'], art: '<circle cx="20" cy="20" r="17.5" fill="#d9b67c"/><path d="M20 20c0-3 5-3 5 1 0 6-10 6-11-1C13 11 27 8 30 18c3 13-15 18-21 9C2 14 13 4 23 5" fill="none" stroke="#80592c" stroke-width="2.6" stroke-linecap="round"/><path d="M34 11l-5 4M37 21l-6 0M33 31l-4-5M22 37l0-6M11 34l2-6M4 24l5 0" stroke="#80592c" stroke-width="1.5"/>' },
-  { name: '三葉虫', mask: ['111','111','111','010'], art: '<path d="M2 13C2 0 28 0 28 13l-2 12c-2 6-7 9-11 14-4-5-9-8-11-14z" fill="#c79a66"/><path d="M2 13Q15 7 28 13M4 18h22M4 23h22M6 28h18M10 33h10M11 9l1 26M19 9l-1 26" fill="none" stroke="#6b4522" stroke-width="1.6"/><circle cx="8" cy="8" r="1.7" fill="#4d2f15"/><circle cx="22" cy="8" r="1.7" fill="#4d2f15"/>' },
-  { name: '恐竜の骨', mask: ['1001','1111','1001'], art: '<path d="M8 12h24v6H8z" fill="#efe2c4"/><g fill="#efe2c4"><circle cx="5.2" cy="8" r="4.6"/><circle cx="5.2" cy="22" r="4.6"/><circle cx="34.8" cy="8" r="4.6"/><circle cx="34.8" cy="22" r="4.6"/><path d="M2 8h7v14H2zM31 8h7v14h-7z"/></g><path d="M12 16.500h15" stroke="#b79e72" stroke-width="1.4"/>' },
-  { name: '葉の化石', mask: ['010','111','111','010'], art: '<path d="M15 1c4 7 13 10 13 18S20 29 15 32C10 29 2 27 2 19S11 8 15 1z" fill="#a9b06a"/><path d="M15 4v35M15 14l7-3M15 14l-7-3M15 21l10-4M15 21L5 17M15 27l8-3M15 27l-8-3" fill="none" stroke="#5a6130" stroke-width="1.6"/>' },
-  { name: '魚の化石', mask: ['11101','11111','11101'], art: '<path d="M1 15C5 3 22 2 30 12l10 1 8-11v26l-8-11-10 1C22 28 5 27 1 15z" fill="#d6bd92"/><path d="M10 15h30M14 7v16M19 6v18M24 8v14M29 11v8" stroke="#77572f" stroke-width="1.6"/><circle cx="7" cy="12" r="1.8" fill="#4d2f15"/>' },
-  { name: '恐竜の牙', mask: ['11','11','10'], art: '<path d="M2 4Q10 0 18 4c1 9-4 15-13 24C1 21 1 12 2 4z" fill="#f0e6cf"/><path d="M2 4Q10 0 18 4l-.5 5Q9 5 1.700 10z" fill="#a67a48"/>' },
-];
-const RARES = [
-  { name: '黄金のアンモナイト', mask: FOSSILS[0].mask, art: FOSSILS[0].art.replaceAll('#d9b67c', '#ffd034').replaceAll('#80592c', '#a96300') + '<path d="M11 6l1.500 3.500L16 11l-3.500 1.500L11 16l-1.500-3.500L6 11l3.500-1.500z" fill="#fffbe0"/>' },
-  { name: '虹色ダイヤ', mask: ['111','111','010'], art: '<path d="M7 2h8v8H1z" fill="#ff7d8f"/><path d="M15 2h8l6 8H15z" fill="#b18cff"/><path d="M7 2h16l-3 8H10z" fill="#fff6fb"/><path d="M1 10h9l5 18z" fill="#ffc04d"/><path d="M10 10h5v18z" fill="#fff07a"/><path d="M15 10h5l-5 18z" fill="#7fe8a4"/><path d="M20 10h9L15 28z" fill="#5cb8ff"/>' },
-  { name: '虫入り琥珀', mask: ['11','11','11'], art: '<path d="M10 1c6 0 9 6 9 14s-3 14-9 14S1 23 1 15 4 1 10 1z" fill="#e88a14"/><path d="M10 3c5 0 7 5 7 11s-3 12-7 12-7-5-7-12S5 3 10 3z" fill="#ffb53d"/><path d="M6 9l3 4M14 9l-3 4M4.500 15.500h11M5.500 22l3.500-4M14.500 22L11 18M9 8L7.500 5.500M11 8l1.500-2.500" fill="none" stroke="#4a2508" stroke-width="1.200" stroke-linecap="round"/><circle cx="10" cy="9.500" r="2" fill="#4a2508"/><circle cx="10" cy="13.500" r="1.700" fill="#4a2508"/><ellipse cx="10" cy="19" rx="2.600" ry="3.800" fill="#4a2508"/>' },
-  { name: 'ティラノの頭', mask: ['1111','1111','0111'], art: '<path d="M2 9C8 3 20 1 30 2c6 1 9 5 9 11v9l-6 1-3 6H13l-2-4 14-2 1-4H4c-3-2-4-7-2-10z" fill="#efe2c4"/><path d="M5 19l1.500 4L8 19l1.500 4 1.500-4 1.500 4 1.500-4 1.500 4 1.500-4 1.500 4 1.500-4 1.500 3 1.500-3z" fill="#fffaf0" stroke="#a78c60" stroke-width=".7"/><circle cx="26" cy="9" r="3.400" fill="#4d2f15"/><path d="M13 9l6-2-1 6z" fill="#8b6a40"/><circle cx="6" cy="10" r="1.300" fill="#4d2f15"/><path d="M32 8q3 4 0 9" fill="none" stroke="#8b6a40" stroke-width="2"/>' },
-];
-const RARE_CHANCE = 0.2; // per wall; takes the place of one gem
+// name: [cells it occupies, art]. Drawn by hand
+const FOUND = {
+  'ルビー': [['11','11'], '<path d="M6 2h8l4 5-1 7-7 4-7-4-1-7z" fill="#d81e4a"/><path d="M6 2h8l-1 5H7z" fill="#ff9db3"/><path d="M7 7h6l2 5-5 6-5-6z" fill="#f04a70"/>'],
+  'トパーズ': [['11','11'], '<path d="M10 1l8 9-8 9-8-9z" fill="#e79a12"/><path d="M10 1l4 9h-8z" fill="#ffe08a"/><path d="M6 10h8l-4 9z" fill="#f8bd3c"/>'],
+  'サファイア': [['111','111'], '<path d="M8 2h14l6 8-6 8H8l-6-8z" fill="#1b55c4"/><path d="M8 2h14l-3 4h-8z" fill="#9cc4ff"/><path d="M11 6h8l3 4-3 4h-8l-3-4z" fill="#4a8af0"/>'],
+  'エメラルド': [['11','11','11'], '<path d="M6 2h8l4 4v18l-4 4H6l-4-4V6z" fill="#0c8a55"/><path d="M6 2h8l-2 5H8z" fill="#a4f0cb"/><path d="M8 7h4l2 2v12l-2 2H8l-2-2V9z" fill="#36c486"/>'],
+  'ダイヤモンド': [['111','111','010'], '<path d="M7 2h16l6 8-14 18L1 10z" fill="#8fd6ea"/><path d="M7 2h16l-3 8H10z" fill="#f2fdff"/><path d="M10 10h10l-5 18z" fill="#c9f1fa"/>'],
+  'アメジスト': [['010','111','111'], '<path d="M2 28l1-14 5-3 4 4v13z" fill="#7a3fb8"/><path d="M28 28l-1-14-5-3-4 4v13z" fill="#8d50cc"/><path d="M10 28V7l5-6 5 6v21z" fill="#a76be4"/><path d="M10 7l5-6v27h-5z" fill="#d3aefb"/>'],
+  'アンモナイト': [['0110','1111','1111','0110'], '<circle cx="20" cy="20" r="17.5" fill="#d9b67c"/><path d="M20 20c0-3 5-3 5 1 0 6-10 6-11-1C13 11 27 8 30 18c3 13-15 18-21 9C2 14 13 4 23 5" fill="none" stroke="#80592c" stroke-width="2.6" stroke-linecap="round"/><path d="M34 11l-5 4M37 21l-6 0M33 31l-4-5M22 37l0-6M11 34l2-6M4 24l5 0" stroke="#80592c" stroke-width="1.5"/>'],
+  '三葉虫': [['111','111','111','010'], '<path d="M2 13C2 0 28 0 28 13l-2 12c-2 6-7 9-11 14-4-5-9-8-11-14z" fill="#c79a66"/><path d="M2 13Q15 7 28 13M4 18h22M4 23h22M6 28h18M10 33h10M11 9l1 26M19 9l-1 26" fill="none" stroke="#6b4522" stroke-width="1.6"/><circle cx="8" cy="8" r="1.7" fill="#4d2f15"/><circle cx="22" cy="8" r="1.7" fill="#4d2f15"/>'],
+  '恐竜の骨': [['1001','1111','1001'], '<path d="M8 12h24v6H8z" fill="#efe2c4"/><g fill="#efe2c4"><circle cx="5.2" cy="8" r="4.6"/><circle cx="5.2" cy="22" r="4.6"/><circle cx="34.8" cy="8" r="4.6"/><circle cx="34.8" cy="22" r="4.6"/><path d="M2 8h7v14H2zM31 8h7v14h-7z"/></g><path d="M12 16.500h15" stroke="#b79e72" stroke-width="1.4"/>'],
+  '葉の化石': [['010','111','111','010'], '<path d="M15 1c4 7 13 10 13 18S20 29 15 32C10 29 2 27 2 19S11 8 15 1z" fill="#a9b06a"/><path d="M15 4v35M15 14l7-3M15 14l-7-3M15 21l10-4M15 21L5 17M15 27l8-3M15 27l-8-3" fill="none" stroke="#5a6130" stroke-width="1.6"/>'],
+  '魚の化石': [['11101','11111','11101'], '<path d="M1 15C5 3 22 2 30 12l10 1 8-11v26l-8-11-10 1C22 28 5 27 1 15z" fill="#d6bd92"/><path d="M10 15h30M14 7v16M19 6v18M24 8v14M29 11v8" stroke="#77572f" stroke-width="1.6"/><circle cx="7" cy="12" r="1.8" fill="#4d2f15"/>'],
+  '恐竜の牙': [['11','11','10'], '<path d="M2 4Q10 0 18 4c1 9-4 15-13 24C1 21 1 12 2 4z" fill="#f0e6cf"/><path d="M2 4Q10 0 18 4l-.5 5Q9 5 1.700 10z" fill="#a67a48"/>'],
+  '虹色ダイヤ': [['111','111','010'], '<path d="M7 2h8v8H1z" fill="#ff7d8f"/><path d="M15 2h8l6 8H15z" fill="#b18cff"/><path d="M7 2h16l-3 8H10z" fill="#fff6fb"/><path d="M1 10h9l5 18z" fill="#ffc04d"/><path d="M10 10h5v18z" fill="#fff07a"/><path d="M15 10h5l-5 18z" fill="#7fe8a4"/><path d="M20 10h9L15 28z" fill="#5cb8ff"/>'],
+  '虫入り琥珀': [['11','11','11'], '<path d="M10 1c6 0 9 6 9 14s-3 14-9 14S1 23 1 15 4 1 10 1z" fill="#e88a14"/><path d="M10 3c5 0 7 5 7 11s-3 12-7 12-7-5-7-12S5 3 10 3z" fill="#ffb53d"/><path d="M6 9l3 4M14 9l-3 4M4.500 15.500h11M5.500 22l3.500-4M14.500 22L11 18M9 8L7.500 5.500M11 8l1.500-2.500" fill="none" stroke="#4a2508" stroke-width="1.200" stroke-linecap="round"/><circle cx="10" cy="9.500" r="2" fill="#4a2508"/><circle cx="10" cy="13.500" r="1.700" fill="#4a2508"/><ellipse cx="10" cy="19" rx="2.600" ry="3.800" fill="#4a2508"/>'],
+  'ティラノの頭': [['1111','1111','0111'], '<path d="M2 9C8 3 20 1 30 2c6 1 9 5 9 11v9l-6 1-3 6H13l-2-4 14-2 1-4H4c-3-2-4-7-2-10z" fill="#efe2c4"/><path d="M5 19l1.500 4L8 19l1.500 4 1.500-4 1.500 4 1.500-4 1.500 4 1.500-4 1.500 4 1.500-4 1.500 3 1.500-3z" fill="#fffaf0" stroke="#a78c60" stroke-width=".7"/><circle cx="26" cy="9" r="3.400" fill="#4d2f15"/><path d="M13 9l6-2-1 6z" fill="#8b6a40"/><circle cx="6" cy="10" r="1.300" fill="#4d2f15"/><path d="M32 8q3 4 0 9" fill="none" stroke="#8b6a40" stroke-width="2"/>'],
+};
+// How often each rank turns up, in percent
+const RANKS = { C: 45, B: 27, A: 17, S: 8, SS: 3 };
+const tone = (c, k) => '#' + [1, 3, 5].map(i => { const v = parseInt(c.slice(i, i + 2), 16); return Math.round(k > 0 ? v + (255 - v) * k : v * (1 + k)).toString(16).padStart(2, '0'); }).join('');
+const area = (d, fill) => `<path d="${d}" fill="${fill}"/>`;
+const line = (d, stroke, w = 1.5) => `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const dots = (list, fill) => list.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}"/>`).join('');
+const spin = (n, x, y, draw) => Array.from({ length: n }, (_, i) => `<g transform="rotate(${i * 360 / n} ${x} ${y})">${draw}</g>`).join('');
+const dome = c => `<ellipse cx="15" cy="10" rx="14" ry="9.300" fill="${tone(c, -.3)}"/><ellipse cx="15" cy="9.300" rx="12.500" ry="8" fill="${c}"/>`;
+const shine = '<ellipse cx="9" cy="5.500" rx="3.500" ry="1.500" fill="#fff" opacity=".6" transform="rotate(-20 9 5.500)"/>';
+const ball = c => `<circle cx="10" cy="10" r="9.200" fill="${tone(c, -.3)}"/><circle cx="9.500" cy="9.300" r="7.800" fill="${c}"/><circle cx="6.500" cy="6" r="2" fill="#fff" opacity=".65"/>`;
+const amber = '<path d="M10 1c6 0 9 6 9 14s-3 14-9 14S1 23 1 15 4 1 10 1z" fill="#e88a14"/><path d="M10 3c5 0 7 5 7 11s-3 12-7 12-7-5-7-12S5 3 10 3z" fill="#ffb53d"/>';
+const DK = '#4d2f15';
+// shape: [cells it occupies, (main colour, dark, light, second colour) => art]. 10 units per cell
+const SHAPES = {
+  // cut stones
+  round: [['11','11'], (c, d, l) => area('M6 1h8l5 5v8l-5 5H6l-5-5V6z', d) + area('M6 1h8l-2 5H8zM1 6l5-5 2 5-2 2z', tone(c, .7)) + area('M8 6h4l3 3v3l-3 3H8l-3-3V9z', l) + area('M14 1l5 5v8l-4-2V9l-3-3z', c)],
+  square: [['11','11'], (c, d, l) => area('M3 1h14l2 2v14l-2 2H3l-2-2V3z', d) + area('M3 1h14l-4 5H7z', tone(c, .7)) + area('M1 3l6 3v8l-6 3z', l) + area('M7 6h6v8H7z', c) + area('M7 6h6l-6 8z', l)],
+  oval: [['111','111'], (c, d, l) => '<ellipse cx="15" cy="10" rx="14.300" ry="9.500" fill="' + d + '"/>' + area('M5 3Q15-3 25 3l-5 3H10z', tone(c, .7)) + area('M10 6h10l4 4-4 4H10l-4-4z', c) + area('M10 6h10L10 14l-4-4z', l)],
+  step: [['11','11','11'], (c, d, l) => area('M5 1h10l4 4v20l-4 4H5l-4-4V5z', d) + area('M5 1h10l-3 5H8z', tone(c, .75)) + area('M1 5l5 3v14l-5 3z', l) + area('M8 6h4l2 2v14l-2 2H8l-2-2V8z', c) + area('M8 8h4l-4 12z', tone(c, .5))],
+  heart: [['111','111','010'], (c, d, l) => area('M15 29C6 21 1 16 1 8 1 0 11-1 15 5 19-1 29 0 29 8c0 8-5 13-14 21z', d) + area('M15 25C8 18 4 14 4 8c0-5 7-6 11 1 4-7 11-6 11-1 0 6-4 10-11 17z', c) + area('M4 8c0-5 7-6 11 1l-5 6z', l) + area('M10 15l5-6 5 6-5 9z', tone(c, .55))],
+  drop: [['11','11','11'], (c, d, l) => area('M10 1c5 7 9 12 9 19a9 9 0 0 1-18 0C1 13 5 8 10 1z', d) + area('M10 5c4 6 6 10 6 15a6 6 0 0 1-12 0C4 15 6 11 10 5z', c) + area('M10 5v13l-6 2C4 15 6 11 10 5z', tone(c, .6)) + area('M10 18l6 2-6 6-6-6z', l)],
+  navette: [['111'], (c, d, l) => area('M.5 5Q15-5 29.500 5 15 15 .5 5z', d) + area('M6 5q9-6 18 0-9 6-18 0z', c) + area('M6 5q9-6 18 0z', tone(c, .55))],
+  tri: [['111','111','010'], (c, d, l) => area('M2 3Q15-2 28 3 27 17 15 29 3 17 2 3z', d) + area('M7 6h16l-8 17z', c) + area('M7 6h16l-8 5z', tone(c, .65)) + area('M7 6l8 5v12z', l)],
+  hex: [['111','111'], (c, d, l) => area('M8 1h14l7 9-7 9H8l-7-9z', d) + area('M8 1h14l-4 5h-6z', tone(c, .7)) + area('M12 6h6l4 4-4 4h-6l-4-4z', c) + area('M1 10l7-9 4 5-4 4z', l)],
+  brilliant: [['111','111','010'], (c, d, l) => area('M7 2h16l6 8-14 18L1 10z', c) + area('M7 2h16l-3 8H10z', tone(c, .75)) + area('M10 10h10l-5 18z', l) + area('M20 10h9L15 28z', d)],
+  // polished stones
+  dome: [['111','111'], c => dome(c) + shine],
+  ball: [['11','11'], c => ball(c)],
+  eye: [['111','111'], (c, d, l, x) => dome(c) + `<ellipse cx="15" cy="9.500" rx="2" ry="8" fill="${x}"/><ellipse cx="15" cy="9.500" rx=".7" ry="7.500" fill="#fff"/>` + shine],
+  star: [['111','111'], (c, d, l, x) => dome(c) + line('M15 1.500v16M5 5l20 9M25 5L5 14', x, 1.1) + dots([[15, 9.5, 1.8]], '#fff')],
+  spot: [['111','111'], (c, d, l, x) => dome(c) + dots([[8, 9, 1.3], [12, 14, 1.6], [14, 5, 1], [18, 10, 1.8], [22, 7, 1.2], [23, 12, 1], [5, 12, .8]], x) + shine],
+  band: [['111','111'], (c, d, l, x) => dome(c) + line('M4 7q6-4 11-1t11 0M3 11q7-4 12 0t12-1M7 15q5-3 9-1t7-1', x, 1.7) + shine],
+  fire: [['111','111'], (c, d, l) => dome(c) + area('M7 6l5-2 1 5-5 2z', '#ff6b7d') + area('M14 4l5 0 1 4-5 2z', '#4fd6a0') + area('M9 12l5-1 1 4-5 1z', '#5aa8ff') + area('M17 11l6-2-1 5-4 1z', '#ffc84a') + area('M22 5l3 2-2 2z', '#c07bff') + shine],
+  melon: [['111','111'], () => dome('#2f9d55') + '<ellipse cx="15" cy="9.300" rx="10.500" ry="6.300" fill="#f2f7dc"/><ellipse cx="15" cy="9.300" rx="9" ry="5.200" fill="#f0567c"/>' + shine],
+  // minerals as found
+  points: [['010','111','111'], (c, d, l) => area('M2 28l1-14 5-3 4 4v13z', d) + area('M28 28l-1-14-5-3-4 4v13z', tone(c, -.15)) + area('M10 28V7l5-6 5 6v21z', c) + area('M10 7l5-6v27h-5z', tone(c, .55))],
+  fan: [['111','111'], (c, d, l) => [-60, -40, -20, 20, 40, 60, 0].map((a, i) => `<g transform="rotate(${a} 15 20)"><path d="M13 20l.5-17L15 0l1.500 3 .5 17z" fill="${i % 2 ? c : l}"/><path d="M15 0l1.500 3 .5 17h-2z" fill="${d}"/></g>`).join('')],
+  needles: [['11','11','11'], (c, d, l) => area('M3 29L1 8l2-3 3 24zM17 29l2-17-2-3-3 20z', d) + area('M6 29L5 4l3-3 2 28z', c) + area('M11 29l1-21 3-3-1 24z', l) + line('M8 1v27', tone(c, .7), 1)],
+  cubes: [['110','111','111'], (c, d, l) => area('M2 5h13v13H2z', c) + area('M2 5l4-4h13l-4 4z', tone(c, .6)) + area('M15 5l4-4v13l-4 4z', d) + area('M13 15h12v14H13z', c) + area('M13 15l4-4h12l-4 4z', tone(c, .6)) + area('M25 15l4-4v14l-4 4z', d) + area('M2 18h10v11H2z', l) + area('M4 7h5v2H4zM15 17h5v2h-5z', tone(c, .75))],
+  lump: [['111','111'], (c, d, l, x) => area('M2 9l5-7 9-1 9 3 4 8-4 6-9 1-9 0-5-4z', d) + area('M2 9l5-7 9-1-3 8-6 4z', l) + area('M16 1l9 3 4 8-9 0-7-3z', c) + line('M6 12l6 3 5-2 6 3M16 5l4 3', x, 1.8)],
+  rock: [['111','111'], (c, d, l, x) => area('M2 11l3-7 8-3 10 1 6 7-1 7-8 3-12 0-5-3z', d) + area('M3 10l3-6 7-2 9 1 5 6-4 5-10 1-7-1z', c) + dots([[8, 7, 1.3], [13, 11, 1.7], [15, 5, 1], [20, 8, 1.6], [22, 13, 1.2], [9, 13, 1.1], [5, 10, .8]], x)],
+  nugget: [['110','111'], (c, d, l) => area('M2 6c0-6 9-6 11-3 2 4 6 5 11 7 7 3 5 9 0 9-7 1-16 1-20-1-5-3-3-8-2-12z', d) + area('M3 6c1-5 8-5 9-2 2 5 6 6 11 7 4 2 3 5 0 5-7 1-14 1-18-1-3-2-3-6-2-9z', c) + area('M5 6c1-3 5-3 6-1l-3 3zM12 11l6 1-3 2zM6 11l3 1-2 2z', tone(c, .7))],
+  geode: [['111','111','111'], (c, d, l) => '<circle cx="15" cy="15" r="14.300" fill="#7a6c5c"/><circle cx="15" cy="15" r="11.800" fill="#e8dfcf"/><circle cx="15" cy="15" r="10.300" fill="' + d + '"/>' + spin(9, 15, 15, area('M12 5l3 8 3-8z', c) + area('M12 5l3 8V5z', l)) + dots([[15, 15, 3]], tone(c, -.55))],
+  rose: [['111','111'], (c, d, l) => [[8, 12, -35], [22, 12, 35], [15, 7, 0], [11, 15, 60], [19, 15, -60], [15, 12, 10]].map(([x, y, a], i) => `<g transform="rotate(${a} ${x} ${y})"><ellipse cx="${x}" cy="${y}" rx="8" ry="4.500" fill="${i % 2 ? c : l}" stroke="${d}" stroke-width="1.200"/></g>`).join('')],
+  slab: [['11','11','11'], (c, d, l, x) => area('M3 2l9-1 7 4v19l-6 5-9-1-3-6V6z', d) + area('M4 4l8-1 5 3v17l-5 4-7-1-2-4V7z', c) + line('M6 8q4-3 8 0M5 12q5-4 11 0M5 16q5-4 11 0M5 20q5-3 11 0M7 24q3-2 6 0', x, 1.6)],
+  steps: [['111','111'], (c, d) => area('M1 1h20v18H1z', d) + area('M3 3h16v14H3z', '#e070b0') + area('M5 5h12v10H5z', '#f5c542') + area('M7 7h8v6H7z', '#4fc3a0') + area('M9 9h4v2H9z', c) + area('M18 8h11v11H18z', '#3d6bd0') + area('M20 10h7v7h-7z', '#8a5bd6') + area('M22 12h3v3h-3z', '#f5c542')],
+  tree: [['111','111','111'], (c, d) => line('M15 29V3M15 23L4 15M15 23l11-8M15 15L6 6M15 15l9-9M9 19l-6 3M21 19l6 3M10 10L3 10M20 10l7 0', d, 4.4) + line('M15 29V3M15 23L4 15M15 23l11-8M15 15L6 6M15 15l9-9M9 19l-6 3M21 19l6 3M10 10L3 10M20 10l7 0', c, 2.2)],
+  meteor: [['111','111'], (c, d, l, x) => area('M1 12C2 4 11 0 19 1s11 6 10 11-9 8-17 7S0 17 1 12z', d) + area('M3 11C4 5 12 2 18 3s9 4 8 8-8 6-14 5S2 15 3 11z', c) + dots([[9, 8, 2.2], [16, 6, 1.6], [20, 11, 2.4], [13, 13, 1.6]], x)],
+  // shells and sea life
+  ammonite: [['0110','1111','1111','0110'], (c, d) => FOUND['アンモナイト'][1].replaceAll('#d9b67c', c).replaceAll('#80592c', d)],
+  spikes: [['0110','1111','1111','0110'], (c, d) => spin(12, 20, 20, area('M18 5l2-5 2 5z', d)) + `<circle cx="20" cy="20" r="15.500" fill="${c}"/>` + line('M20 20c0-3 5-3 5 1 0 6-10 6-11-1-1-9 12-11 15-2 3 11-13 16-19 7C4 16 12 6 22 6', d, 2.4)],
+  hook: [['111','101','111'], (c, d) => line('M8 5c-7 7-4 19 6 20 10 0 13-9 8-14-4-4-10-1-8 3', d, 8.5) + line('M8 5c-7 7-4 19 6 20 10 0 13-9 8-14-4-4-10-1-8 3', c, 6) + line('M4 10l5 2M3 16l5-1M7 23l3-4M14 27v-5M21 24l-3-4M26 17l-5 0', d, 1.2)],
+  knot: [['111','111','111'], (c, d) => ['M5 7c6-8 13 2 7 7S0 21 8 26s18-2 12-9-1-16 7-10', 'M4 14c6 6 19 6 23 0'].map(p => line(p, d, 7) + line(p, c, 4.6)).join('') + line('M9 5l0 4M12 11l-4-2M7 22l3-2M14 26v-4M21 22l-4 0M20 12l4-1M10 18l1-4M19 18v-4', d, 1)],
+  cone: [['1111'], (c, d, l) => area('M1 5L38 .5q3 4.500 0 9z', c) + line('M9 4v2M14 3.500v3M19 3v4M24 2.300v5.400M29 1.800v6.400M34 1.200v7.600', d, 1.3) + line('M4 5h34', l, .9)],
+  bullet: [['1111'], (c, d, l) => area('M1 5q8-4.500 14-4h22q2 4 0 8H15q-6 .5-14-4z', c) + line('M8 4q5-1.500 9-1.500h18', l, 1.5) + dots([[36.5, 5, 2]], d)],
+  scallop: [['111','111','111'], (c, d, l) => area('M11 24L1 13C1 5 8 1 15 1s14 4 14 12L19 24l3 5H8z', c) + line('M15 25V2M13 24L8 3M17 24l5-21M12 24L3 8M18 24l9-16', d, 1.5) + line('M5 14q10-7 20 0', l, 1.2)],
+  clam: [['111','111'], (c, d, l) => area('M1 12C1 4 10 0 16 2c8 1 13 6 13 11 0 6-7 6-14 6S1 18 1 12z', c) + line('M5 14C5 7 11 4 16 5s9 5 9 9M9 15c0-4 4-7 7-6s5 3 5 6M12 16c1-3 5-3 6 0', d, 1.4)],
+  oyster: [['11','11','11'], (c, d, l) => area('M8 1c6-1 11 5 11 12S16 29 10 29 0 22 1 14 3 2 8 1z', c) + line('M4 12q6-6 12-1M3 17q7-5 14 0M5 22q5-4 11 0M8 26q3-2 5 0', d, 1.5) + area('M7 3l4 0-3 5z', l)],
+  snail: [['11','11','11'], (c, d, l) => area('M10 0c4 6 9 14 9 20 0 6-4 9-9 9s-9-3-9-9C1 14 6 6 10 0z', c) + line('M7 8q4 2 6-1M5 13q6 3 10-1M3 18q8 4 14-1', d, 1.7) + `<ellipse cx="12" cy="24" rx="4.500" ry="3" fill="${d}" transform="rotate(-20 12 24)"/>`],
+  lamp: [['11','11'], (c, d, l) => area('M10 1c6 2 9 6 9 10s-4 8-9 8-9-4-9-8 3-8 9-10z', c) + line('M10 5v13M7 6L4 16M13 6l3 10', d, 1.2) + dots([[10, 3.5, 1.3]], d) + line('M3 12q7 4 14 0', l, 1.2)],
+  coins: [['11','11'], (c, d) => dots([[6, 6, 5], [14.5, 8, 4.3], [8, 14.8, 4.4]], c) + line('M3 6a3 3 0 1 1 3 3M6 6h1M12 8a2.500 2.500 0 1 1 2.500 2.500M5.500 15a2.500 2.500 0 1 1 2.500 2', d, 1.2)],
+  urchin: [['11','11'], (c, d, l) => dots([[10, 10, 9.3]], c) + spin(5, 10, 10, line('M10 8.500V2', d, 1.1) + dots([[8.2, 3.5, .7], [11.8, 3.5, .7], [8.6, 6.5, .6], [11.4, 6.5, .6]], d)) + dots([[10, 10, 1.6]], l)],
+  seastar: [['111','111','111'], (c, d, l) => spin(5, 15, 16, area('M10 16L15 .5 20 16z', c) + line('M15 13V5', d, 1.6)) + dots([[15, 16, 5]], c) + dots([[15, 16, 2]], d)],
+  lily: [['111','111','010','010'], (c, d, l) => line('M15 39V18', d, 4) + line('M15 39V18', c, 2) + line('M15 18C6 17 3 10 2 2M15 18C11 13 9 8 9 1M15 18V1M15 18c4-5 6-10 6-17M15 18c9-1 12-8 13-16', c, 2.6) + dots([[15, 18, 4.5]], d) + line('M13 24h4M13 29h4M13 34h4', d, 1.2)],
+  coral: [['111','111'], (c, d) => line('M15 19v-8M15 13L7 9V2M15 12l8-4V2M7 9L2 6M23 8l5-2M15 11V2', d, 5) + line('M15 19v-8M15 13L7 9V2M15 12l8-4V2M7 9L2 6M23 8l5-2M15 11V2', c, 3)],
+  honey: [['11','11'], (c, d) => dots([[10, 10, 9.4]], d) + dots([[10, 10, 2.5], [10, 4, 2.4], [10, 16, 2.4], [4.8, 7, 2.4], [15.2, 7, 2.4], [4.8, 13, 2.4], [15.2, 13, 2.4]], c) + dots([[10, 10, .9], [10, 4, .8], [10, 16, .8], [4.8, 7, .8], [15.2, 7, .8], [4.8, 13, .8], [15.2, 13, .8]], d)],
+  sponge: [['11','11','11'], (c, d) => area('M3 2h14l1 8-3 12-1 7H6l-1-7L2 10z', c) + `<ellipse cx="10" cy="3" rx="7" ry="2.300" fill="${d}"/>` + line('M3 9h14M4 14h12M5 19h10M6 24h8M7 6l1 22M13 6l-1 22', d, 1)],
+  jelly: [['111','111','111'], (c, d, l) => area('M1 14C1 5 8 1 15 1s14 4 14 13q-7 4-14 0-7 4-14 0z', c) + line('M6 16q-3 6 0 12M12 16q-2 7 0 13M18 16q3 7 0 13M24 16q3 6 0 12', c, 2.2) + line('M7 11q1-5 5-6', l, 1.8)],
+  tooth: [['111','111','010'], (c, d, l) => area('M1 8Q4 1 10 3q5 2 10 0 6-2 9 5l-5 5H6z', d) + area('M5 10q10 5 20 0-3 12-10 19Q8 22 5 10z', c) + line('M12 15l2 9', l, 1.6)],
+  molar: [['111','111'], (c, d) => area('M1 6Q2 1 8 1h14q6 0 7 6-1 7-7 6l-1 6h-4l-2-5-2 5H9l-1-6Q1 13 1 6z', c) + line('M5 5h20M5 8.500h20', d, 1.4)],
+  bug: [['111','111','111','010'], (c, d) => FOUND['三葉虫'][1].replaceAll('#c79a66', c).replaceAll('#6b4522', d)],
+  thorn: [['111','111','111','010'], (c, d) => line('M5 8L1 1M25 8l4-7M4 17l-3 6M26 17l3 6M7 26l-4 3M23 26l4 3M12 6l-1-5M18 6l1-5', d, 2) + area('M4 13C4 3 26 3 26 13l-2 11c-2 6-6 9-9 14-3-5-7-8-9-14z', c) + line('M4 14q11-5 22 0M5 19h20M7 24h16M9 29h12M12 9l1 25M18 9l-1 25', d, 1.4) + dots([[9, 9, 1.6], [21, 9, 1.6]], DK)],
+  curl: [['11','11'], (c, d) => dots([[10, 10, 9.3]], c) + line('M1.500 8q8 4 17 0M2 12q8 4 16 0M4 16q6 3 12 0M7 5v13M13 5v13', d, 1.2) + dots([[6, 5, 1.3], [14, 5, 1.3]], DK)],
+  shrimp: [['111','111'], (c, d) => line('M27 5C17-1 5 3 5 11c0 5 5 6 9 5', d, 8) + line('M27 5C17-1 5 3 5 11c0 5 5 6 9 5', c, 6) + line('M21 1l-1 5M15 1l1 5M9 4l3 4M5 9l5 1M20 8l-1 5M16 8v5M24 7l1 5M28 4l1-3', d, 1.1) + dots([[25, 4, 1]], DK)],
+  crab: [['111','111'], (c, d) => line('M7 9L2 6V2M23 9l5-3V2M7 13l-5 1M23 13l5 1M9 16l-4 3M21 16l4 3', d, 2) + dots([[3, 3, 2.4], [27, 3, 2.4]], c) + `<ellipse cx="15" cy="11" rx="9.500" ry="7" fill="${c}"/>` + line('M10 9q5 3 10 0M11 14h8', d, 1.2) + dots([[12, 5, 1.2], [18, 5, 1.2]], DK)],
+  horseshoe: [['111','111','010'], (c, d, l) => line('M15 19v10', d, 2) + area('M1 13C1 4 8 1 15 1s14 3 14 12l-6 1-2 6H9l-2-6z', c) + line('M7 13q8-4 16 0M15 4v13', d, 1.4) + dots([[9, 8, 1.3], [21, 8, 1.3]], DK)],
+  scorpion: [['101','111','111','010'], (c, d) => line('M9 13L3 9V3M21 13l6-4V3M9 18l-7 3M21 18l7 3', d, 2.4) + dots([[3, 4, 2.6], [27, 4, 2.6]], c) + area('M9 11q6-5 12 0l1 8-4 9-3 11-3-11-4-9z', c) + line('M9 17h12M10 21h10M11 25h8M13 29h4M13.500 33h3', d, 1.3) + dots([[12, 12, 1.2], [18, 12, 1.2]], DK)],
+  anomalo: [['1111','1111'], (c, d) => line('M7 5Q1 4 1 10M7 13q-6 0-5 5', d, 3) + area('M6 9C7 2 20 3 30 6l9-5-2 8 2 8-9-4C20 17 7 17 6 9z', c) + line('M13 4l-2 11M18 4l-1 12M23 4.500l0 11M28 6v8', d, 1.3) + dots([[8, 5, 2.2], [8, 13, 2.2]], DK)],
+  opabinia: [['1111','1111'], (c, d) => line('M9 10Q3 9 3 16', c, 2.6) + dots([[3, 16.5, 2.2]], d) + area('M8 9c2-6 14-6 22-3l9-4-2 7 2 6-9-1c-8 4-20 3-22-5z', c) + line('M15 5v11M20 5v11M25 6v9M30 7v7', d, 1.3) + dots([[10, 6, 1.2], [13, 4.5, 1.2], [12, 8, 1.2], [15, 7, 1.2], [9, 9, 1.2]], DK)],
+  halluci: [['1111','1111'], (c, d) => line('M8 9L6 1M14 9L12 1M20 9L19 1M26 9l0-8M32 9l1-8', d, 1.6) + line('M8 12L6 19M14 12l-1 7M20 12v7M26 12l1 7M32 12l2 7', c, 1.8) + line('M5 10q14-2 30 1', c, 5) + dots([[4, 10, 3.4]], c) + dots([[3, 9, 1]], DK)],
+  eel: [['1111'], (c, d, l) => area('M1 5q6-6 18-4 10 1 20 0-1 8-12 8Q6 10 1 5z', c) + line('M8 3l2 2-2 2M14 2.500L16 5l-2 3M20 2.500L22 5l-2 3M26 3l2 2-2 3M32 3l1 2-2 2', d, 1.1) + dots([[4, 4.5, .9]], DK)],
+  fish: [['11101','11111','11101'], (c, d) => FOUND['魚の化石'][1].replaceAll('#d6bd92', c).replaceAll('#77572f', d)],
+  coela: [['11110','11111','11110'], (c, d) => area('M14 6l3-6 5 6zM22 7l5-6 3 8zM13 24l3 6 4-7zM23 22l5 7 2-8z', d) + area('M1 15C5 3 20 3 32 10l8-4q3 9 0 18l-8-4C20 27 5 27 1 15z', c) + line('M12 9q3 6 0 12M17 11h3M17 15h3M17 19h3M23 12h3M23 16h3M28 14h4M33 12l5-2M33 15h6M33 18l5 2', d, 1.3) + dots([[6, 12, 1.7]], DK)],
+  ray: [['111','111','010'], (c, d) => line('M15 17v12', d, 2.2) + area('M15 1C20 4 27 8 29.500 14 24 17 20 20 15 20S6 17 .5 14C3 8 10 4 15 1z', c) + line('M15 4v14M12 8l-7 5M18 8l7 5M12 12l-5 3M18 12l5 3', d, 1.2) + dots([[12, 5, 1], [18, 5, 1]], DK)],
+  horsefish: [['11','11','11'], (c, d) => line('M7 6C17 4 17 12 13 16s-2 11 1 10 1-6-2-4', d, 7) + line('M7 6C17 4 17 12 13 16s-2 11 1 10 1-6-2-4', c, 5) + line('M7 6L1.500 8', c, 3) + line('M14 9l4-1M14 13l4 1M11 18l3 1', d, 1.2) + dots([[8.500, 5.500, 1]], DK)],
+  turtle: [['111','111','111'], (c, d) => dots([[4, 7, 3.5], [26, 7, 3.5], [5, 25, 3], [25, 25, 3], [15, 3.5, 3.5]], tone(c, .35)) + `<ellipse cx="15" cy="17" rx="11.500" ry="12" fill="${c}"/>` + line('M15 6l5 5-2 7h-6l-2-7zM12 18l-2 7M18 18l2 7M10 11L5 13M20 11l5 2', d, 1.4)],
+  dunkle: [['1111','1111','0111'], (c, d) => area('M2 12C5 2 20-1 32 3c8 3 8 12 6 18l-8 8H16l-6-4 4-6L4 18z', c) + area('M4 18l3 5 3-5zM10 25l2-6 4 5z', '#fffaf0') + line('M20 3l-3 11 5 8-2 7M22 14l15-2M28 13l3 14', d, 1.6) + dots([[12, 9, 3.4]], DK) + dots([[12, 9, 1.4]], tone(c, .5))],
+  // bones
+  bone: [['1001','1111','1001'], c => FOUND['恐竜の骨'][1].replaceAll('#efe2c4', c)],
+  fang: [['11','11','10'], (c, d) => FOUND['恐竜の牙'][1].replaceAll('#f0e6cf', c).replaceAll('#a67a48', d)],
+  claw: [['111','011','001'], (c, d, l) => area('M1 5Q4 0 11 1c14 1 19 14 17 28C24 18 17 12 8 12Q1 11 1 5z', c) + area('M1 5Q4 0 9 1L7 12Q1 11 1 5z', d) + line('M12 4q9 2 12 11', l, 1.6)],
+  thumb: [['01','11','11'], (c, d, l) => area('M17 1q3 14 0 22-2 6-8 6-7 0-8-7Q10 16 17 1z', c) + area('M1 22q5-3 16 1-2 6-8 6-7 0-8-7z', d) + line('M15 8q-1 7-5 11', l, 1.5)],
+  spine: [['1111','1111'], (c, d) => [1, 11, 21, 31].map(x => area(`M${x + 2} 1h4l1 6 2 1v7l-2 1-1 3h-4l-1-3-2-1V8l2-1z`, c) + dots([[x + 4, 11.5, 1.8]], d)).join('')],
+  rib: [['111','111','111'], (c, d) => line('M15 1v27', d, 4.5) + line('M15 4C6 2 2 7 3 14M15 4c9-2 13 3 12 10M15 11c-7-1-10 3-9 10M15 11c7-1 10 3 9 10M15 18c-5 0-6 4-5 10M15 18c5 0 6 4 5 10', c, 2.7)],
+  tail: [['1111','0011'], (c, d) => [[4, 4, 2.6], [10, 4.2, 3], [16.5, 5, 3.4], [24, 7.500, 4.300], [32, 12, 5.800]].map(([x, y, r]) => dots([[x, y, r]], c) + line(`M${x} ${y - r + 1}v${2 * r - 2}`, d, 1.2)).join('') + dots([[24, 14, 3]], c)],
+  blade: [['110','111','011'], (c, d) => area('M3 6q4-5 9-5l3 8q9 2 14 10l-2 9q-8 2-12-6L9 15Q1 13 3 6z', c) + line('M8 5q3 8 9 12t8 8', d, 1.8)],
+  plate: [['010','111','111'], (c, d) => area('M15 0q3 7 10 12 6 5 3 12l-7 5H9l-7-5q-3-7 3-12 7-5 10-12z', c) + line('M15 6v20M15 14l-7 5M15 14l7 5M15 20l-6 5M15 20l6 5', d, 1.4)],
+  club: [['0011','1111','0011'], (c, d) => area('M1 12h20v6H1z', c) + line('M6 12v6M11 12v6M16 12v6', d, 1.4) + dots([[29, 8, 7.5], [29, 22, 7.5], [34, 15, 5.7]], c) + line('M22 15h16M29 3v6M29 21v6', d, 1.6)],
+  sail: [['0110','1111','1111'], (c, d) => area('M1 27C3 12 12 1 20 1s17 11 19 26z', tone(c, .25)) + line('M5 27L8 14M11 27l2-19M17 27l1-25M23 27L22 2M29 27L27 8M35 27l-3-13', d, 1.8) + area('M0 25h40v4H0z', c)],
+  steak: [['11','11','11'], (c, d) => area('M4 1h12l3 8-3 8 2 9-4 3H6l-4-3 2-9L1 9z', c) + line('M4 6h12M5 12h10M5 18h10M4 24h12', d, 1.4)],
+  poop: [['111','111'], (c, d, l) => area('M14 0q5 1 4 5 6 0 5 5 7 1 6 6-1 3-6 3H7q-6 0-6-4 0-5 6-5-2-5 4-5 3 0 3-5z', c) + line('M9 10q6 2 12-1M6 15q8 3 18-1', d, 1.5) + line('M12 5q2 1 4 0', l, 1.3)],
+  skin: [['111','111'], (c, d) => area('M2 3l8-2 9 1 9-1 1 9-2 8-9 1-9-1-7 1-1-9z', d) + dots([[6, 6, 2.5], [12, 5, 2.4], [18, 6, 2.6], [24, 5, 2.4], [5, 12, 2.4], [11, 11, 2.7], [17, 12, 2.500], [23, 11, 2.7], [8, 16, 1.8], [14, 16.5, 1.9], [20, 16.5, 1.9], [26, 15, 1.5]], c)],
+  egg: [['11','11','11'], (c, d, l) => area('M10 1c6 0 9 10 9 17s-4 11-9 11-9-4-9-11S4 1 10 1z', c) + dots([[6, 12, 1.6], [13, 9, 1.4], [14, 18, 1.8], [7, 20, 1.5], [11, 25, 1.2]], d) + line('M5 9q1-4 3-5', l, 1.6)],
+  nest: [['1111','1111'], (c, d) => [8, 20, 32].map(x => `<ellipse cx="${x}" cy="8" rx="5" ry="7.200" fill="${c}"/>` + dots([[x - 1.500, 6, 1], [x + 1.500, 9, .9]], d)).join('') + area('M0 11q20 5 40 0-1 9-8 9H8q-7 0-8-9z', '#8a6335') + line('M4 15l8 3M12 14l10 4M25 14l-7 4M36 14l-9 4', '#c79a5c', 1.3)],
+  baby: [['11','11','11'], (c, d) => area('M10 1c6 0 9 10 9 17s-4 11-9 11-9-4-9-11S4 1 10 1z', d) + line('M12 9c-7-1-8 6-5 9s8 2 8-3-5-3-5 0M8 20l-2 4M12 20l1 4', c, 2) + dots([[12.5, 9, 3]], c) + dots([[13, 8.500, .9]], DK)],
+  print3: [['111','111','111'], (c, d) => area('M1 1h28v28H1z', c) + area('M13 3h4l2 14h-8zM3 8l4-2 6 11-4 4zM27 8l-4-2-6 11 4 4zM10 17h10l-1 8-4 3-4-3z', d)],
+  print1: [['111','111','111'], (c, d) => area('M1 1h28v28H1z', c) + area('M15 9c7 0 10 5 9 11s-5 7-9 7-8-1-9-7 2-11 9-11z', d) + dots([[6, 9, 2.200], [10.5, 5.5, 2.200], [16, 4.500, 2.200], [21.5, 6, 2.200], [25.5, 10, 2]], d)],
+  // skulls, facing left
+  rex: [['1111','1111','0111'], (c, d) => FOUND['ティラノの頭'][1].replaceAll('#efe2c4', c).replaceAll('#8b6a40', d)],
+  tricera: [['1111','1111','1111'], (c, d) => area('M20 6Q28-2 38 2q3 12-1 24l-12 2z', tone(c, -.15)) + area('M2 20l9-8 12-4 8 8-3 10-12 3-8-3z', c) + line('M17 11L5 2M22 10L15 1M7 15L3 10', '#fffaf0', 3) + line('M30 6l4 1M31 12h5M31 18l5 1M29 24l5 1', d, 1.5) + dots([[20, 15, 2.5]], DK) + line('M6 23l9 1', d, 1.4)],
+  duck: [['0011','1111','1111'], (c, d) => area('M28 13L38 0l1 5-6 16-7 7H13L1 24q0-5 5-5l9-5z', c) + line('M4 23l14 1 7-3M31 13l5-9', d, 1.5) + dots([[24, 16, 2.6]], DK) + dots([[8, 21, 1]], d)],
+  boney: [['0111','1111','1111'], (c, d) => area('M2 19l8-7Q12 1 24 1q14 1 14 14 0 9-8 13H12L2 25z', c) + line('M12 9q12-6 24 2M4 23l14 1', d, 1.6) + dots([[37, 13, 1.7], [35, 7, 1.7], [36, 19, 1.7], [30, 3, 1.5], [6, 17, 1.4]], d) + dots([[20, 15, 3]], DK)],
+  longneck: [['1100','1110','0111','0011'], (c, d) => line('M10 9q17 3 19 27', d, 8) + line('M10 9q17 3 19 27', c, 6) + area('M1 8q2-7 10-7 8 1 8 7 0 6-7 6L3 13z', c) + dots([[12, 5, 1.8]], DK) + line('M2 10h7M20 12l-3 4M25 18l-5 3M28 25l-6 1M30 31l-6 1', d, 1.3)],
+  sabre: [['1111','1111','1100'], (c, d) => area('M2 9Q8 1 22 1q14 1 16 10l-5 8H18l-3 0H4z', c) + area('M5 15h5q1 8-2 14Q4 22 5 15z', '#fffaf0') + area('M12 17h3l-1 5z', '#fffaf0') + dots([[17, 9, 3.2]], DK) + dots([[5, 9, 1.3]], DK) + line('M25 6q7 2 6 9M12 16h16', d, 1.6)],
+  tusk: [['0011','1001','1111'], (c, d, l) => line('M4 13q1 13 17 12Q36 23 35 5', d, 6.500) + line('M4 13q1 13 17 12Q36 23 35 5', c, 4.700) + line('M5 16q3 7 15 7 10-1 13-10', l, 1.300)],
+  antler: [['1001','1111','0110'], (c, d) => ['M18 28C16 20 5 20 3 3M22 28c2-8 13-8 15-25M7 16q5 0 6-8M33 16q-5 0-6-8M4 10l-2-4M36 10l2-4M13 21l3-6M27 21l-3-6'].map(p => line(p, d, 4) + line(p, c, 2.4)).join('')],
+  // whole skeletons
+  ptera: [['1111','1111'], (c, d) => area('M20 8L2 2Q9 9 6 18l9-5 5 5 5-5 9 5Q31 9 38 2z', tone(c, -.15)) + line('M20 9L2 2M20 9l18-7M20 7v12M14 7l-2 8M26 7l2 8', c, 2) + area('M17 6l3-6 2 5 6-1-7 5z', c) + dots([[20.5, 4.500, .8]], DK)],
+  plesio: [['1100','1111','1111'], (c, d) => line('M5 4q10 2 12 13', d, 4.5) + line('M5 4q10 2 12 13', c, 3) + area('M1 3l6-2 2 4-5 2z', c) + `<ellipse cx="22" cy="19" rx="9.500" ry="6" fill="${c}"/>` + line('M30 20l8 5', c, 3) + area('M15 21l-9 6 11-2zM25 23l3 6-8-5zM25 15l9-4-6 7z', tone(c, -.15)) + line('M17 15v8M21 14v10M25 14v9', d, 1.3) + dots([[5, 3.500, .8]], DK)],
+  ichthyo: [['11111','11111'], (c, d) => area('M20 4l4-4 3 5zM13 15l-1 5 7-4z', d) + area('M1 10l11-3c8-6 20-4 28 2l9-8-3 9 3 9-9-7c-8 6-20 6-28 1z', c) + line('M3 10.500h9M19 6v9M23 6v9M27 6v9M31 7v7M35 8v5', d, 1.200) + dots([[14, 8, 1.800]], DK)],
+  bird: [['1111','1111','0110'], (c, d) => area('M18 10L3 1Q0 9 7 15l11 1zM22 10l15-9q3 8-4 14l-11 1z', tone(c, -.2)) + line('M6 5l5 8M10 6l4 8M34 5l-5 8M30 6l-4 8', d, 1.2) + line('M20 8v20', c, 4) + area('M16 22l4 7 4-7z', d) + dots([[20, 5, 3.3]], c) + line('M18 5l-4 1', c, 1.8) + dots([[19.5, 4.500, .8]], DK) + line('M17 12h6M17 16h6', d, 1.2)],
+  runner: [['0011','1111','0110'], (c, d) => line('M2 11q10 0 17 3 7 1 9-4 1-5 5-5', c, 3.4) + line('M18 15l-3 6 4 7M23 15l4 6-3 7M28 12l5 4', c, 2.4) + area('M30 2l8 1 1 3-8 3z', c) + line('M12 11v6M16 12v6M20 12v5M24 11v5', d, 1.200) + dots([[33, 4, .9]], DK)],
+  lizard: [['1111','1111'], (c, d) => line('M7 9q9-4 17 2t14 1', c, 4) + line('M12 8L9 2M12 9l-3 8M23 10l3-8M23 11l1 8', c, 2) + `<ellipse cx="5" cy="9" rx="4.300" ry="3.200" fill="${c}"/>` + line('M12 7v4M16 7v4M20 8v4', d, 1.1) + dots([[4, 8, .9]], DK)],
+  frog: [['111','111','111'], (c, d) => line('M10 12L4 10 2 4M20 12l6-2 2-6M11 21L3 19l2 9M19 21l8-2-2 9', c, 2.600) + area('M8 6q7-8 14 0-1 6-3 9l1 7q-5 4-10 0l1-7Q9 12 8 6z', c) + line('M15 10v12M12 14h6M12 18h6', d, 1.300) + dots([[11, 5, 1.500], [19, 5, 1.500]], DK)],
+  snake: [['1111','1111'], (c, d) => line('M5 5q8-3 9 4t9 5 5-9 9-6', d, 6.500) + line('M5 5q8-3 9 4t9 5 5-9 9-6', c, 4.500) + dots([[5, 5, 3.700]], c) + line('M12 5l-2 4M17 11l-4 2M22 12l0 5M28 9l-5-1M10 3l-1 4', d, 1.1) + dots([[4, 4, .9]], DK) + line('M27 16h8', c, .1)],
+  bat: [['1111','1111'], (c, d) => area('M20 6Q10-2 1 5q3 5 2 13 4-5 8-3 4 0 5 4h8q1-4 5-4 4-2 8 3-1-8 2-13-9-7-19 1z', tone(c, -.2)) + line('M18 8Q10 3 2 5M12 5l-1 9M22 8q8-5 16-3M28 5l1 9', c, 1.700) + `<ellipse cx="20" cy="11" rx="3" ry="6" fill="${c}"/>` + line('M18 5l-1-3M22 5l1-3M18 11h4M18 14h4', d, 1.1)],
+  // plants
+  leaf: [['010','111','111','010'], (c, d) => FOUND['葉の化石'][1].replaceAll('#a9b06a', c).replaceAll('#5a6130', d)],
+  fern: [['111','111','111','010'], (c, d) => line('M15 39V2', d, 2) + [6, 12, 18, 24, 30].map((y, i) => { const w = [6, 10, 13, 12, 7][i]; return `<ellipse cx="${15 - w / 2 - 1}" cy="${y - 1.500}" rx="${w / 2 + .5}" ry="2.200" fill="${c}" transform="rotate(20 ${15 - w / 2} ${y})"/><ellipse cx="${15 + w / 2 + 1}" cy="${y - 1.500}" rx="${w / 2 + .5}" ry="2.200" fill="${c}" transform="rotate(-20 ${15 + w / 2} ${y})"/>`; }).join('')],
+  ginkgo: [['111','111','010'], (c, d) => line('M15 17v12', d, 2.2) + area('M15 19Q3 17 1 9q5-8 13-7l1 6 1-6q8-1 13 7-2 8-14 10z', c) + line('M15 18L5 8M15 18L10 5M15 18l5-13M15 18L25 8', d, 1)],
+  maple: [['111','111','111'], (c, d) => line('M15 19v10', d, 2) + area('M15 0l4 8 6-4-1 8 6 1-5 5 1 5-8-2-3 2-3-2-8 2 1-5-5-5 6-1-1-8 6 4z', c) + line('M15 20V5M15 20l8-11M15 20L7 9M15 20l9-3M15 20l-9-3', d, 1.1)],
+  frond: [['11','11','11','11'], (c, d) => line('M10 39V1', d, 1.8) + [5, 10, 15, 20, 25, 30].map(y => line(`M10 ${y + 2}L2 ${y - 1}M10 ${y + 2}l8-3`, c, 2.7)).join('')],
+  bark: [['11','11','11'], (c, d) => area('M2 1h16v28H2z', c) + [4, 10, 16, 22].map((y, i) => (i % 2 ? [5, 10, 15] : [7.500, 12.500]).map(x => area(`M${x} ${y - 2.500}l2.300 3.300-2.300 3.300-2.300-3.300z`, d)).join('')).join('') + line('M3 27h14', d, 1.3)],
+  cane: [['11','11','11'], (c, d, l) => area('M3 1h14v28H3z', c) + line('M3 10h14M3 20h14', d, 2.4) + line('M7 2v7M11 2v7M15 2v7M7 12v6M11 12v6M15 12v6M7 22v6M11 22v6M15 22v6', d, 1) + line('M5 2v26', l, 1)],
+  wood: [['111','111','111'], (c, d, l) => dots([[15, 15, 14.2]], d) + dots([[15, 15, 12]], c) + '<g fill="none" stroke="' + d + '" stroke-width="1.300"><circle cx="15.500" cy="15" r="9"/><circle cx="16" cy="15.500" r="6"/><circle cx="16" cy="15.500" r="3"/></g>' + line('M16 15L25 8', d, 1.1) + line('M6 11q2-4 5-5', l, 1.4)],
+  pine: [['11','11','11'], (c, d) => area('M10 1c6 3 9 9 9 16s-4 12-9 12-9-5-9-12S4 4 10 1z', c) + line('M5 8q5 4 10 0M3 13q3.500 4 7 0 3.500 4 7 0M2 18q4 4 8 0 4 4 8 0M4 23q3 3 6 0 3 3 6 0', d, 1.500)],
+  nut: [['11','11'], (c, d, l) => area('M10 1c6 2 9 6 9 10s-4 8-9 8-9-4-9-8 3-8 9-10z', c) + line('M10 2q-5 8 0 16M10 2q5 8 0 16', d, 1.2) + line('M4 9q1-3 3-4', l, 1.5)],
+  flower: [['111','111','111'], (c, d, l) => spin(6, 15, 15, `<ellipse cx="15" cy="6.500" rx="4.600" ry="6" fill="${c}"/>` + line('M15 10V4', d, 1)) + dots([[15, 15, 4]], d) + dots([[14, 14, 1], [16.5, 14, .9], [15, 16.5, 1]], l)],
+  // insects
+  dragonfly: [['111','111','010'], (c, d) => '<g fill="' + c + '"><ellipse cx="8" cy="7" rx="7.500" ry="2.600" transform="rotate(12 8 7)"/><ellipse cx="22" cy="7" rx="7.500" ry="2.600" transform="rotate(-12 22 7)"/><ellipse cx="8" cy="13" rx="7.300" ry="2.500" transform="rotate(-14 8 13)"/><ellipse cx="22" cy="13" rx="7.300" ry="2.500" transform="rotate(14 22 13)"/></g>' + line('M15 6v22', d, 2.8) + dots([[15, 4, 3]], d) + line('M3 6l10 2M27 6L17 8M3 14l10-3M27 14l-10-3', d, .7)],
+  beetle: [['11','11'], (c, d) => line('M4 6L1 3M16 6l3-3M3 11H.5M17 11h2.500M4 15l-3 3M16 15l3 3', d, 1.500) + dots([[10, 4, 3]], d) + `<ellipse cx="10" cy="12" rx="7" ry="7.300" fill="${c}"/>` + line('M10 5v14M4 9q6-3 12 0', d, 1.300)],
+  cicada: [['11','11'], (c, d) => area('M7 7Q0 11 1 19l8-4zM13 7q7 4 6 12l-8-4z', c) + `<ellipse cx="10" cy="11" rx="3.600" ry="8" fill="${d}"/>` + line('M7.500 10h5M8 13h4M8.500 16h3', c, 1) + dots([[6, 4, 1.7], [14, 4, 1.7]], d)],
+  inAnt: [['11','11','11'], () => amber + dots([[10, 9, 2.3], [10, 14, 1.8], [10, 20, 3]], '#4a2508') + line('M8 13l-4-2M8 15l-4 3M12 13l4-2M12 15l4 3M9 7L7 4M11 7l2-3', '#4a2508', 1)],
+  inFly: [['11','11','11'], () => amber + '<ellipse cx="6.500" cy="16" rx="2" ry="5" fill="#fff3cf" opacity=".8" transform="rotate(25 6.500 16)"/><ellipse cx="13.500" cy="16" rx="2" ry="5" fill="#fff3cf" opacity=".8" transform="rotate(-25 13.500 16)"/>' + dots([[10, 9, 1.8], [10, 13, 2]], '#4a2508') + line('M10 14v8M10 7V3M9 12l-4-3M11 12l4-3M9 14l-3 9M11 14l3 9', '#4a2508', 1)],
+  inSpider: [['11','11','11'], () => amber + dots([[10, 12, 2.2], [10, 17, 3.3]], '#4a2508') + line('M8 12L4 7M8 13l-5-1M8 14l-5 4M8 15l-3 8M12 12l4-5M12 13l5-1M12 14l5 4M12 15l3 8', '#4a2508', 1)],
+  inTail: [['11','11','11'], () => amber + line('M6 6q8 5 5 18', '#4a2508', 2) + line('M8 8l-4 1M10 11l-5 1M11 15l-5 1M11.500 19l-5 2M9 7l3-3M11 11l4-3M12 15l4-2M12 19l4-1', '#7a4a1c', 1.1)],
+};
+// 'rank name shape colour [second colour]'. shape * : drawn by hand in FOUND.
+// The book counts by name, so never rename one. After adding one, run make_koe.py
+const LIST = {
+宝石: `
+C アメジスト *
+C シトリン round #f2b824
+C ローズクォーツ heart #f2a7bd
+C スモーキークォーツ step #86684f
+C ガーネット square #a01c35
+C カーネリアン drop #dd5a2b
+C オニキス dome #2b2b35
+C アベンチュリン spot #4aa777 #c9f0d8
+C タイガーアイ eye #9c5f1c #f0b850
+C ソーダライト spot #3c55a5 #dfe6f7
+C レッドジャスパー spot #a8432f #6d2418
+C アマゾナイト dome #55c2b4
+C ハウライト band #e9e9e6 #9a9a9a
+C カルセドニー ball #a9c4dc
+C ブラッドストーン spot #28543f #d23a33
+C 水晶玉 ball #d3e8f2
+C ロードナイト band #d9708c #3a2a2f
+C クリソプレーズ ball #7fd07a
+C アイオライト navette #5a5fc0
+B トパーズ *
+B ペリドット oval #9ac93c
+B アクアマリン step #74d3e6
+B ラピスラズリ spot #2646ad #f3cf5a
+B トルコ石 band #37b9c0 #6e5836
+B ひすい dome #3fa862
+B 真珠 ball #f1ebe2
+B ピンク真珠 ball #f4bccb
+B ムーンストーン eye #d5dff0 #8fb4f5
+B サンストーン spot #f08b4c #ffe6a0
+B ラブラドライト fire #53647a
+B トルマリン drop #dc4a90
+B スピネル hex #cf2f5e
+B ジルコン brilliant #5aa9dc
+B モルガナイト oval #f5b49c
+B アパタイト round #28a7c4
+B 琥珀 drop #f0a024
+A ルビー *
+A サファイア *
+A エメラルド *
+A タンザナイト tri #5548c9
+A スフェーン hex #b9c62f
+A ツァボライト square #1fa04f
+A クンツァイト heart #d79be0
+A ブラックダイヤ brilliant #3c3c48
+A 黒真珠 ball #4a4f60
+A キャッツアイ eye #c0a83a #fff3b0
+A ウォーターメロントルマリン melon #2f9d55
+S ダイヤモンド *
+S ブラックオパール fire #28304f
+S アレキサンドライト hex #3f8f7c
+S パライバトルマリン drop #19d3d6
+S パパラチアサファイア heart #ff8a73
+S スターサファイア star #3355b5 #cfe0ff
+S スタールビー star #b8203f #ffd5dc
+SS 虹色ダイヤ *
+SS ブルーダイヤ brilliant #3d7df0
+SS レッドダイヤ brilliant #ee2f3f`,
+鉱物: `
+C 水晶 points #cfe3ee
+C 方解石 cubes #f0dfb4
+C 黄鉄鉱 cubes #d3b04a
+C 岩塩 cubes #f3d9d9
+C 黒曜石 lump #33333d #8f93a5
+C 雲母 slab #c4b48c #8d7a4c
+C 石こう needles #e9e6dc
+C 赤鉄鉱 rock #8a4038 #5b221d
+C 磁鉄鉱 rock #50545c #a5abb5
+C 花こう岩 rock #c9c0b8 #6d6663
+C 玄武岩 rock #5d6166 #34373b
+C 軽石 rock #d8d2c4 #a69f8e
+C 大理石 lump #ece9e4 #a3a7ad
+C 硫黄 fan #efd834
+C 石炭 lump #2f2d2c #6d6a68
+C しま模様のめのう slab #d9814e #fbe3c6
+C 鍾乳石 cone #e5d6b5
+B 蛍石 cubes #7f6fd6
+B くじゃく石 slab #27a06b #0f5e3d
+B らん銅鉱 fan #2f58c8
+B 方鉛鉱 cubes #8d95a3
+B 辰砂 lump #cf3a2e #ffb0a0
+B 銅鉱石 lump #6f7a5c #e08a4a
+B 砂漠のバラ rose #d9b182
+B 天青石 points #9cc9ee
+B あられ石 fan #e8b48a
+B らん晶石 needles #4a7fd0
+B 輝安鉱 needles #8b93a0
+B 水晶の晶洞 geode #d5e6f0
+A 自然銅 tree #d0713c
+A 自然銀 tree #cfd6de
+A ビスマス結晶 steps #55c0c8
+A 菱マンガン鉱 slab #e8607f #ffd3dc
+A 隕鉄 meteor #7b7f88 #4b4e56
+A モルダバイト meteor #5f8f3a #38591e
+A 紫水晶の晶洞 geode #9a5fd6
+S 金のかたまり nugget #f5c02c
+S プラチナのかたまり nugget #d5dce6
+S 宝石入りの隕石 meteor #6d6a66 #d8d04a
+SS 月の石 meteor #d6d8de #a3a7b3
+SS 火星の石 meteor #d2653a #8f3a1c`,
+恐竜: `
+C 恐竜の骨 *
+C 恐竜の牙 *
+C 恐竜の爪 claw #8f7657
+C 恐竜の背骨 spine #e8d9b8
+C 恐竜のあばら骨 rib #ecdfc2
+C 恐竜のしっぽの骨 tail #e3d2ac
+C 恐竜の肩の骨 blade #e6d8b8
+C 恐竜のうんち poop #94704a
+C 肉食恐竜の足あと print3 #c0a479
+C 草食恐竜の足あと print1 #b7a68a
+B 恐竜の卵 egg #dccba4
+B 恐竜の皮ふ skin #9a8a66
+B ティラノの牙 fang #f7ecd0
+B イグアノドンの親指 thumb #dcc79c
+B ステゴサウルスの背びれ plate #cf9a62
+B モササウルスの歯 tooth #efe0bb
+A アンキロサウルスのしっぽ club #cdb588
+A ブラキオサウルスの首 longneck #e6d5ae
+A パラサウロロフスの頭 duck #e2cfa2
+A パキケファロサウルスの頭 boney #d8bf8d
+A ヴェロキラプトルの爪 claw #5f4a3a
+A 恐竜の卵の巣 nest #e9dcb9
+S ティラノの頭 *
+S トリケラトプスの頭 tricera #e8d7b0
+S スピノサウルスの背びれ sail #d79a6a
+S 恐竜の赤ちゃん baby #f0e3c4
+S プテラノドン ptera #ead9b3
+SS 黄金のティラノの頭 rex #ffd034
+SS 小さな恐竜の全身 runner #f3e7c8`,
+海の生き物: `
+C アンモナイト *
+C 三葉虫 *
+C 魚の化石 *
+C ホタテ貝の化石 scallop #dfb48c
+C 二枚貝の化石 clam #cdb793
+C 巻き貝の化石 snail #d8b98a
+C カキの化石 oyster #b9b2a2
+C ウニの化石 urchin #d3bf9b
+C ヒトデの化石 seastar #d79a6b
+C サンゴの化石 coral #e4a898
+C ハチの巣サンゴ honey #e2cfa9
+C サメの歯 tooth #d9dbd8
+C ベレムナイト bullet #a9805a
+C 腕足貝 lamp #cbb089
+C フズリナ coins #d8cdb4
+B ウミユリ lily #dcb98a
+B オウムガイの化石 ammonite #e2946a
+B 直角貝 cone #c7a47a
+B 海綿の化石 sponge #cbb79a
+B 丸まった三葉虫 curl #a88560
+B エビの化石 shrimp #e0a27f
+B カニの化石 crab #cf8a62
+B エイの化石 ray #c9b690
+B タツノオトシゴの化石 horsefish #dcb679
+A メガロドンの歯 tooth #6f7480
+A トゲトゲ三葉虫 thorn #b98a5a
+A トゲトゲアンモナイト spikes #cfa56e
+A 異常巻きアンモナイト hook #d2ab78
+A カブトガニの化石 horseshoe #b08c5c
+A ウミサソリ scorpion #a98458
+A ウミガメの化石 turtle #a89a62
+A クラゲの化石 jelly #cfc3e0
+A ピカイア eel #c9a5a0
+A 魚竜 ichthyo #d6c39a
+S アノマロカリス anomalo #d98a5c
+S オパビニア opabinia #a9b87c
+S ハルキゲニア halluci #c9a2c0
+S ニッポニテス knot #d6ae76
+S シーラカンス coela #7f93a8
+S ダンクルオステウス dunkle #b9a689
+SS 黄金のアンモナイト *
+SS 虹色のアンモナイト *
+SS 首長竜 plesio #e9dcb8`,
+陸の生き物と植物: `
+C 葉の化石 *
+C シダの化石 fern #8f9d5c
+C イチョウの化石 ginkgo #d2b551
+C カエデの化石 maple #c98350
+C まつぼっくりの化石 pine #a57c50
+C 木の実の化石 nut #a9794a
+C 木の化石 wood #c99b6a
+B メタセコイア frond #93a566
+B ソテツの化石 frond #b7a45a
+B 大むかしのウロコの木 bark #8c7a5a
+B 大むかしのツクシ cane #9aa06a
+B トンボの化石 dragonfly #d8c79f
+B セミの化石 cicada #cdb98c
+B カブトムシの仲間の化石 beetle #7d5a3a
+B カエルの化石 frog #c5b98a
+B トカゲの化石 lizard #d9c69a
+B マンモスの歯 molar #d6c6a4
+A 花の化石 flower #d9a0a8
+A ヘビの化石 snake #cdbb8c
+A コウモリの化石 bat #cbb594
+A アリ入り琥珀 inAnt #ffb53d
+A 蚊入り琥珀 inFly #ffb53d
+A クモ入り琥珀 inSpider #ffb53d
+A マンモスの牙 tusk #f0e6cf
+A オオツノジカの角 antler #d2b384
+S 虫入り琥珀 *
+S 巨大トンボ dragonfly #7fb7c4
+S サーベルタイガーの頭 sabre #eadbb6
+SS 恐竜のしっぽ入り琥珀 inTail #ffb53d
+SS 始祖鳥 bird #e2cfa0`,
+};
+FOUND['虹色のアンモナイト'] = [FOUND['アンモナイト'][0], '<defs><linearGradient id="niji" x2="1" y2="1"><stop stop-color="#ff7d8f"/><stop offset=".3" stop-color="#ffd35a"/><stop offset=".55" stop-color="#6fe09a"/><stop offset=".8" stop-color="#5cb8ff"/><stop offset="1" stop-color="#b18cff"/></linearGradient></defs>' + FOUND['アンモナイト'][1].replaceAll('#d9b67c', 'url(#niji)').replaceAll('#80592c', '#5b3a6b')];
+FOUND['黄金のアンモナイト'] = [FOUND['アンモナイト'][0], FOUND['アンモナイト'][1].replaceAll('#d9b67c', '#ffd034').replaceAll('#80592c', '#a96300') + '<path d="M11 6l1.500 3.500L16 11l-3.500 1.500L11 16l-1.500-3.500L6 11l3.500-1.500z" fill="#fffbe0"/>'];
+const KINDS = Object.entries(LIST).flatMap(([group, text]) => text.trim().split('\n').map(row => {
+  const [rank, name, shape, c, x] = row.split(' ');
+  const [mask, art] = shape === '*' ? FOUND[name] : [SHAPES[shape][0], SHAPES[shape][1](c, tone(c, -.45), tone(c, .35), x)];
+  return { name, rank, group, mask, art };
+}));
+const GEMS = KINDS.filter(t => t.group === '宝石' || t.group === '鉱物'), FOSSILS = KINDS.filter(t => !GEMS.includes(t));
 const STONES = [['11'], ['1','1'], ['111'], ['11','11'], ['10','11']];
 
 const at = (r, c) => r * COLS + c;
@@ -185,10 +550,14 @@ function newGame(rnd = Math.random, floor = 0) {
       return;
     }
   };
-  const draw = (pool, n) => { const p = [...pool]; return Array.from({ length: n }, () => p.splice(int(p.length), 1)[0]); };
   const total = floor ? Math.min(5, 2 + Math.floor(floor / 3)) : 3 + int(2), fossils = 1 + int(2);
-  const picked = [...draw(FOSSILS, fossils), ...draw(GEMS, total - fossils)];
-  if (rnd() < RARE_CHANCE) picked[picked.length - 1] = RARES[int(RARES.length)];
+  const picked = [];
+  while (picked.length < total) {
+    let dice = rnd() * 100;
+    const rank = Object.keys(RANKS).find(k => (dice -= RANKS[k]) < 0);
+    const pool = (picked.length < fossils ? FOSSILS : GEMS).filter(t => t.rank === rank), kind = pool[int(pool.length)];
+    if (!picked.includes(kind)) picked.push(kind);
+  }
   picked.forEach(d => place(d, false));
   if (things.length < picked.length) return newGame(rnd, floor); // did not all fit: lay it out again
   for (let i = 0; i < 5; i++) place({ mask: STONES[int(STONES.length)] }, true);
@@ -210,7 +579,7 @@ function hit(game, r, c, toolName) {
   return { clank, found };
 }
 // === UI ===
-// Voice lines (VOICEVOX:ずんだもん). After changing a line or a treasure name, run make_koe.py
+// Voice lines (VOICEVOX:ずんだもん). After changing a line or adding a treasure, run make_koe.py
 const LINES = {
   start3: '3つ埋まっているのだ！壁が崩れる前に、掘り出すのだ！',
   start4: '4つ埋まっているのだ！壁が崩れる前に、掘り出すのだ！',
@@ -301,6 +670,7 @@ let floor = 0, oldBest = 0, goHome = false; // floor 0: a single wall
 let warned, game, tool = 'pick', cellEls, cursor = { r: 6, c: 4 };
 
 const svg = t => `<svg viewBox="0 0 ${t.mask[0].length * 10} ${t.mask.length * 10}" aria-hidden="true">${t.art}</svg>`;
+const badge = t => `<b class="rank ${t.rank}">${t.rank}</b>`;
 const stoneArt = t => t.mask.map((row, y) => [...row].map((v, x) => v === '1'
   ? `<rect x="${x * 10 + .4}" y="${y * 10 + .4}" width="9.200" height="9.200" rx="2" fill="#5b5f66"/><path d="M${x * 10 + 2} ${y * 10 + 2.500}h5" stroke="#8b9098" stroke-width="1.400"/>` : '').join('')).join('');
 
@@ -323,10 +693,9 @@ function reach(floor) {
   try { localStorage.setItem(DEEP_KEY, best); } catch {}
 }
 function showBook() {
-  const all = [...GEMS, ...FOSSILS, ...RARES];
-  $('bookCount').textContent = `${all.filter(t => book[t.name]).length} / ${all.length}種類`;
-  $('bookList').innerHTML = [['宝石', GEMS], ['化石', FOSSILS], ['レア物', RARES]].map(([title, list]) => `<h2>${title}</h2><div class="shelf">${
-    list.map(t => book[t.name] ? `<div class="prize">${svg(t)}${t.name}<br>${book[t.name]}個</div>` : `<div class="prize unknown">${svg(t)}？？？</div>`).join('')}</div>`).join('');
+  $('bookCount').textContent = `${KINDS.filter(t => book[t.name]).length} / ${KINDS.length}種類`;
+  $('bookList').innerHTML = Object.keys(LIST).map(group => `<h2>${group}</h2><div class="shelf">${KINDS.filter(t => t.group === group).map(t =>
+    `<div class="prize${book[t.name] ? '' : ' unknown'}">${svg(t)}${badge(t)} ${book[t.name] ? `${t.name}<br>${book[t.name]}個` : '？？？'}</div>`).join('')}</div>`).join('');
   $('book').showModal();
   $('bookList').scrollTop = 0;
 }
@@ -353,7 +722,7 @@ function start() {
     return el;
   });
   render();
-  $('status').textContent = floor ? `地下${floor}階　${game.treasures.length}つ埋まっている` : `${game.treasures.length}つ埋まっている。壁が崩れる前に掘り出そう`;
+  $('status').textContent = floor ? `地下${floor}階` : '壁が崩れる前に掘り出そう';
 }
 
 const announce = () => { hush(); say(LINES[floor ? (floor === 1 ? 'dive' : 'deeper') : 'start' + game.treasures.length]); };
@@ -361,6 +730,7 @@ const announce = () => { hush(); say(LINES[floor ? (floor === 1 ? 'dive' : 'deep
 function render() {
   game.layers.forEach((n, i) => { cellEls[i].className = 'cell l' + n; });
   $('crack').style.strokeDashoffset = 100 * game.wall / WALL;
+  $('left').textContent = `あと${game.treasures.filter(t => !t.found).length}つ`;
 }
 
 function aim(pos) {
@@ -387,9 +757,8 @@ function strike(pos) {
   board.classList.remove('shake');
   void board.offsetWidth; // restart the animation
   board.classList.add('shake');
-  const got = game.treasures.filter(t => t.found).length;
-  $('status').textContent = res.found.length ? `${res.found.map(t => t.name).join('と')}を掘り出した！`
-    : res.clank ? '硬い石だ。ここは掘れない' : `${floor ? `地下${floor}階　` : ''}掘り出した数 ${got} / ${game.treasures.length}`;
+  $('status').innerHTML = res.found.length ? `${res.found.map(t => badge(t) + ' ' + t.name).join('、')}を発見！`
+    : res.clank ? '硬い石だ。ここは掘れない' : floor ? `地下${floor}階` : '';
   if (game.over) {
     if (game.over === 'collapse') board.className = 'fall';
     setTimeout(showResult, 900);
@@ -404,7 +773,7 @@ function showResult() {
     : floor > oldBest ? '最高記録を更新！' : `最高記録 地下${best}階`;
   $('again').textContent = floor && clear ? `地下${floor + 1}階へ` : 'もう一回';
   $('home').hidden = floor > 0 && clear; // leaving here would throw the dive away
-  $('prizes').innerHTML = got.map(t => `<div class="prize">${svg(t)}${t.name}</div>`).join('');
+  $('prizes').innerHTML = got.map(t => `<div class="prize">${svg(t)}${badge(t)} ${t.name}</div>`).join('');
   $('prizes').classList.toggle('many', got.length > 4);
   $('result').showModal();
 }
